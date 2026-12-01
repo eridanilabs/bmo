@@ -69,13 +69,28 @@ flowchart LR
 | `priority:P0` / `P1` / `P2` | P0 = required for prototype, P1 = prototype polish, P2 = post-prototype |
 | `needs-human` | Needs physical interaction with the device or an owner decision. The dev loop pauses for the owner |
 
+## Project board
+
+Work is tracked in the org project **[BMO prototype](https://github.com/orgs/eridanilabs/projects/10)** (linked to this repo).
+
+| Field | Values / meaning |
+|---|---|
+| Status | `Todo` (not started, may be blocked) → `Ready` (all blockers closed) → `In Progress` → `In Review` (PR open) → `Done`; `Waiting on human` when the owner is needed |
+| Loop order | Sequence number for the development loop (leaf issues only, 1–48) |
+| Kind | Epic / Story / Task |
+| Priority | P0 / P1 / P2 (mirrors `priority:*` labels) |
+| Needs human | Yes / No (mirrors `needs-human` label) |
+
+Views: **Dev loop** (open leaf issues sorted by Loop order), **Board** (by Status), **By milestone**, **Epics**
+(with sub-issue progress), **Needs human**, **All items**.
+
 ## Development loop (proposed)
 
-1. Pick the **next open leaf issue** in the order below whose blockers are all closed.
-2. Branch `issue-<n>-<slug>`. Implement with tests where applicable. Update docs touched by the change.
-3. Open a PR with `Closes #<n>`. CI must be green. Squash-merge.
-4. For `needs-human` issues, stop and hand off to the owner with exact steps. Resume when they confirm.
-5. When all children of a story or epic are closed, close the parent too.
+1. Pick the lowest **Loop order** item in the *Dev loop* view whose blockers are all closed (Status `Ready`).
+2. Set Status `In Progress`. Branch `issue-<n>-<slug>`. Implement with tests where applicable. Update docs touched by the change.
+3. Open a PR with `Closes #<n>` and set Status `In Review`. CI must be green. Squash-merge (closing the issue moves it to `Done`).
+4. For `needs-human` issues, set Status `Waiting on human` and hand off to the owner with exact steps. Resume when they confirm.
+5. Move newly unblocked issues to `Ready`. When all children of a story or epic are closed, close the parent too.
 
 ## Work breakdown (GitHub issues)
 

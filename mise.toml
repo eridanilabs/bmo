@@ -1,0 +1,6 @@
+# Host toolchains for this repo. Run `mise install` after cloning (see docs/dev-setup.md).
+[tools]
+# @github/copilot-sdk requires Node ^20.19.0 or >=22.12.0; pin the Node 22 LTS line.
+node = "22"
+# Used by helper scripts and ESP-IDF tooling.
+python = "3.12"

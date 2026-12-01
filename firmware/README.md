@@ -40,6 +40,56 @@ git commit -m "Bump firmware submodule"
 Keep changes small and isolated (new files, a board config, `CONFIG_BMO_*` Kconfig options) so upstream
 syncs stay easy.
 
+## Building and flashing
+
+Install the toolchain and set up serial access first ([docs/dev-setup.md](../docs/dev-setup.md)). Then
+run from the repo root:
+
+```bash
+firmware/scripts/build.sh               # waveshare/esp32-s3-touch-lcd-4b, en-US, "Hi ESP" wake word
+firmware/scripts/flash.sh               # PORT=/dev/ttyACM0 by default
+firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+] to exit)
+. scripts/idf-env.sh && python firmware/scripts/bootlog.py --seconds 20   # reset and save a boot log
+```
+
+- `build.sh` wraps xiaozhi's `scripts/build.py`. That script sets the target, picks the board, and applies
+  the board's `config.json` sdkconfig options (`CONFIG_USE_DEVICE_AEC=y`). Override with the `BOARD`,
+  `VARIANT` and `LANGUAGE` env vars, or pass extra `build.py` args such as `--wake-word disabled`. The first
+  build takes about 3–4 minutes.
+- Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
+  (written at offset 0x0).
+- `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it
+  to `firmware/logs/` (gitignored).
+
+### Back up and restore the factory firmware
+
+Back up the original flash once, before the first flash:
+
+```bash
+. scripts/idf-env.sh
+esptool.py --port /dev/ttyACM0 -b 921600 read_flash 0 ALL factory-backup.bin     # 16MB, about 90 s
+esptool.py --port /dev/ttyACM0 -b 921600 write_flash 0 factory-backup.bin        # restore
+```
+
+Keep the backup outside the repo. It may contain device-specific data.
+
+### Stock firmware boot (verified)
+
+Stock xiaozhi v2.6.0 (fork `bmo` at 71add18), built with ESP-IDF v6.1.1, en-US. Boot log summary:
+
+| Subsystem | Result |
+|---|---|
+| PSRAM | 8MB octal PSRAM at 80MHz; 16MB flash (QIO) |
+| PMIC | AXP2101 initialised |
+| Display | ST7701 RGB panel and LVGL started; backlight at 100 |
+| Touch | GT911 detected (ID `911`, config v79) |
+| Audio | ES8311 (playback) and ES7210 (4 mic channels, TDM) in duplex. Output codec runs at 24kHz, and 16kHz prompts are resampled. Device-side AEC build. |
+| Assets | 2.9MB assets partition loaded; wake-word models loaded (`wn9_hiesp`) |
+| Network | No Wi-Fi saved, so it starts the setup hotspot `Xiaozhi-<MAC>` at `http://192.168.4.1` and plays the setup prompt |
+
+Expected harmless warnings: `Emoji not found` for some icons, `st7701_rgb ... overwritten by external
+initialization sequence`, and the I2S RX master-to-slave switch for full duplex.
+
 ## Syncing with upstream
 
 ```bash

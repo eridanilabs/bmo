@@ -166,6 +166,7 @@ Views: **Dev loop** (open leaf issues sorted by Loop order), **Board** (by Statu
 | 44 | #59 | Touch: tap to talk and tap to interrupt | story | #6 | M4 · BMO prototype | #47, #41 |
 | 45 | #60 | Run the bridge as a systemd user service | story | #7 | M4 · BMO prototype | #40 |
 | 46 | #61 | Latency instrumentation and tuning | story | #7 | M4 · BMO prototype | #40 |
+| 46.5 | #77 🧑 | Tune mic input gain and playback level | task | #7 | M4 · BMO prototype | #25 |
 | 47 | #62 | Getting-started guide | story | #7 | M4 · BMO prototype | #45, #59 |
 | 48 | #63 🧑 | Prototype acceptance demo (M4 exit) | story | #7 | M4 · BMO prototype | #45, #52, #53, #54, #57, #58, #59, #60, #62 |
 | backlog | #64 | Custom "Hey BMO" wake word | story | #8 | Backlog · Post-prototype | #63 |

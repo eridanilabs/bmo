@@ -1,7 +1,6 @@
 name: Story
 description: A user-visible increment of work (may contain tasks)
 labels: ["type:story"]
-type: Feature
 body:
   - type: textarea
     id: goal

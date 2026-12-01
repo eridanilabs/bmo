@@ -1,7 +1,6 @@
 name: Task
 description: A single unit of implementation work
 labels: ["type:task"]
-type: Task
 body:
   - type: textarea
     id: goal

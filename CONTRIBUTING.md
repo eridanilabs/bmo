@@ -15,6 +15,9 @@ Thanks for helping build BMO. Work is planned as GitHub issues and tracked on th
 Other labels: `area:*` (component), `priority:P0|P1|P2`, `type:spike` (time-boxed research), and
 `needs-human` (needs physical device interaction or an owner decision).
 
+Issue forms apply the `type:*` label; set the matching GitHub issue type (Feature or Task, as above) when
+triaging, since issue forms in this repo can't set it.
+
 Dependencies are recorded as GitHub **blocked by** relationships. Don't start an issue until all its
 blockers are closed.
 

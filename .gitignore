@@ -1,0 +1,50 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Node (bridge)
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ESP-IDF build output
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+firmware/logs/
+
+# Speech models and local tools (downloaded by setup scripts)
+models/
+*.gguf
+*.ggml
+*.onnx
+*.onnx.json
+tools/whisper.cpp/
+tools/piper/
+
+# Audio recordings and debug dumps
+recordings/
+*.wav
+*.opus
+*.pcm
+!**/fixtures/**/*.wav

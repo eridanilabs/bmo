@@ -1,0 +1,34 @@
+name: Story
+description: A user-visible increment of work (may contain tasks)
+labels: ["type:story"]
+type: Feature
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What the user or system can do when this is done.
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Approach
+      description: Proposed implementation outline.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: human
+    attributes:
+      label: Human involvement
+      description: Anything that needs the owner (device interaction, decisions). Leave empty if none.
+  - type: textarea
+    id: references
+    attributes:
+      label: References

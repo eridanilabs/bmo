@@ -42,4 +42,65 @@ while you're inside the repo.
 
 ## Firmware toolchain (ESP-IDF)
 
-_Covered by the firmware bring-up work ([#12](https://github.com/eridanilabs/bmo/issues/12))._
+The firmware ([firmware/README.md](../firmware/README.md)) is built with ESP-IDF. xiaozhi-esp32 requires
+**ESP-IDF v6.0.1 or newer** (5.x is not supported). We use the **`release/v6.1`** branch, tested with
+v6.1.1. Install it with Espressif's script and keep its Python env on the mise Python 3.12.
+
+### System packages (Ubuntu/Debian)
+
+```sh
+sudo apt install git wget flex bison gperf ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+```
+
+You don't need `python3-venv`, `cmake`, or `ninja` from apt. The steps below use mise's Python and
+ESP-IDF's own cmake and ninja.
+
+### Install ESP-IDF
+
+```sh
+mkdir -p ~/esp && cd ~/esp
+git clone -b release/v6.1 --depth 1 --recursive --shallow-submodules --jobs 8 \
+  https://github.com/espressif/esp-idf.git
+cd esp-idf
+
+# Use mise's Python 3.12. The system python3 may lack venv or be too new.
+mise exec python@3.12 -- ./install.sh esp32s3
+mise exec python@3.12 -- python3 tools/idf_tools.py install cmake ninja
+```
+
+This puts the toolchains in `~/.espressif/tools` and the Python env in
+`~/.espressif/python_env/idf6.1_py3.12_env`.
+
+### Activate in a shell
+
+Source the helper script from the repo root:
+
+```sh
+. scripts/idf-env.sh
+idf.py --version     # ESP-IDF v6.1.x
+```
+
+`scripts/idf-env.sh` sets `IDF_PATH` (default `~/esp/esp-idf`) and `IDF_PYTHON_ENV_PATH` (default the
+py3.12 env above), then sources ESP-IDF's `export.sh`. Pinning `IDF_PYTHON_ENV_PATH` matters. Without it,
+`export.sh` looks for an env matching whatever `python3` is on `PATH` (for example the system 3.14) and fails.
+Override either variable if you installed somewhere else.
+
+`idf.py` may print "Git version unavailable" because a shallow clone has no tags. This is harmless.
+
+### Serial port access
+
+The board shows up as `/dev/ttyACM0` (USB `303a:1001`, native USB-Serial/JTAG). The port is owned by group
+`dialout`. Add yourself to that group once:
+
+```sh
+sudo usermod -aG dialout "$USER"
+```
+
+Log out and back in, or run `newgrp dialout` in the current shell. Then check:
+
+```sh
+id -nG | grep -w dialout
+test -r /dev/ttyACM0 -a -w /dev/ttyACM0 && echo "serial OK"
+```
+
+If the port isn't there, hold **BOOT**, tap **RESET** and release **BOOT** to enter download mode.

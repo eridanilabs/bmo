@@ -1,5 +1,7 @@
 # Plan
 
+> The concrete, issue-level breakdown of this plan lives in [roadmap.md](roadmap.md).
+
 ## Feasibility summary
 
 **Feasible.** Key findings:

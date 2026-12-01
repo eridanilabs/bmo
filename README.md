@@ -33,10 +33,12 @@ all run on the host.
 - [docs/protocol-mapping.md](docs/protocol-mapping.md): how the device↔server protocol maps to Copilot
   events and BMO face states.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
+- [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
+  ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones)).
 
 ## Status
 
-Planning / research. No firmware or bridge code yet.
+Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). No firmware or bridge code yet.
 
 ## Third-party notices and disclaimer
 

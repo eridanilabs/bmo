@@ -32,6 +32,7 @@ all run on the host.
   xiaozhi-esp32 open-source project we plan to build on.
 - [docs/protocol-mapping.md](docs/protocol-mapping.md): how the device↔server protocol maps to Copilot
   events and BMO face states.
+- [firmware/README.md](firmware/README.md): the xiaozhi-esp32 fork submodule and how to sync it with upstream.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),
@@ -39,7 +40,10 @@ all run on the host.
 
 ## Status
 
-Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). No firmware or bridge code yet.
+Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). Firmware
+base added as a submodule; no BMO-specific firmware or bridge code yet.
+
+Clone with submodules: `git clone --recurse-submodules https://github.com/eridanilabs/bmo.git`.
 
 ## License
 
@@ -51,8 +55,9 @@ Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/
   Discovery. This is an unofficial, non-commercial fan project and is not affiliated with or endorsed by
   them. The face animations in this repo are original artwork *inspired by* the character. Do not commit
   official artwork, screenshots, sound effects, or voice clips/voice clones from the show.
-- **xiaozhi-esp32** (https://github.com/78/xiaozhi-esp32) is MIT-licensed. This repo currently only
-  references it. When firmware derived from it is added, its MIT license and copyright notice must be kept
-  with that code.
+- **xiaozhi-esp32** (https://github.com/78/xiaozhi-esp32) is MIT-licensed, Copyright (c) 2025 Shenzhen
+  Xinzhi Future Technology Co., Ltd. It is included as a git submodule at `firmware/xiaozhi-esp32`, pointing
+  to our fork [eridanilabs/xiaozhi-esp32](https://github.com/eridanilabs/xiaozhi-esp32). Its LICENSE and
+  copyright notice are kept in the fork. See [firmware/README.md](firmware/README.md).
 - **GitHub Copilot**, **Waveshare**, and **Espressif/ESP32** are trademarks of their respective owners
   and are referenced only to describe compatibility.

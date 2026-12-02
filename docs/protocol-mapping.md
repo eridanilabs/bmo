@@ -16,11 +16,15 @@ ESP32 (xiaozhi fork + BMO face)  ⇄ WebSocket (Opus audio + JSON) ⇄  Node bri
 1. **Boot / config:** device `POST`s to its configured OTA URL (`CONFIG_OTA_URL`, or a saved `wifi.ota_url`).
    The bridge replies with JSON including:
    ```json
-   { "websocket": { "url": "ws://<host>:<port>/bmo/v1/", "token": "<token>" },
+   { "websocket": { "url": "ws://<host>:<port>/bmo/v1/", "token": "<token>", "version": 1 },
      "server_time": { "timestamp": 0, "timezone_offset": 0 },
      "firmware": { "version": "<current>", "url": "" } }
    ```
-   Omit `activation` so the device skips the cloud-binding flow.
+   Omit `activation` so the device skips the cloud-binding flow. The device writes every `websocket.*`
+   key to NVS, so always send `token` (empty when auth is off) and `version`. Echo the device's own
+   `application.version` as `firmware.version` so it never sees an upgrade. The OTA request carries
+   `Device-Id`/`Client-Id` but no `Authorization` header, so the token is handed out unauthenticated;
+   the bridge's `ALLOWED_DEVICES` MAC allowlist limits this. Implemented in `bridge/src/ota.ts` (#17).
 2. **WebSocket open:** device connects with headers `Authorization: Bearer <token>`, `Protocol-Version`,
    `Device-Id` (MAC), `Client-Id` (UUID).
 3. **Hello:** device sends `{"type":"hello","transport":"websocket","audio_params":{"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60}, ...}`.

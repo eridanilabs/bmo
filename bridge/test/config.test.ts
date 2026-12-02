@@ -10,6 +10,7 @@ describe("loadConfig", () => {
       host: "0.0.0.0",
       publicHost: "192.168.1.50",
       deviceToken: undefined,
+      allowedDevices: undefined,
       copilotWorkdir: "/srv/bmo",
       sttUrl: "http://127.0.0.1:8080",
       ttsUrl: "http://127.0.0.1:5000",
@@ -33,6 +34,7 @@ describe("loadConfig", () => {
         PORT: "9001",
         PUBLIC_HOST: "bmo.local",
         DEVICE_TOKEN: "0123456789abcdef",
+        ALLOWED_DEVICES: "28:84:85:A2:4D:68, aa:bb:cc:dd:ee:ff",
         COPILOT_WORKDIR: "projects/demo",
         LOG_LEVEL: "debug",
       },
@@ -42,6 +44,7 @@ describe("loadConfig", () => {
       port: 9001,
       publicHost: "bmo.local",
       deviceToken: "0123456789abcdef",
+      allowedDevices: ["28:84:85:a2:4d:68", "aa:bb:cc:dd:ee:ff"],
       copilotWorkdir: "/srv/bmo/projects/demo",
       logLevel: "debug",
     });
@@ -51,6 +54,8 @@ describe("loadConfig", () => {
     [{ PORT: "70000" }, "PORT"],
     [{ PORT: "abc" }, "PORT"],
     [{ DEVICE_TOKEN: "short" }, "DEVICE_TOKEN"],
+    [{ ALLOWED_DEVICES: "28:84:85:a2:4d" }, "ALLOWED_DEVICES"],
+    [{ ALLOWED_DEVICES: " , " }, "ALLOWED_DEVICES"],
     [{ STT_URL: "not a url" }, "STT_URL"],
     [{ LOG_LEVEL: "loud" }, "LOG_LEVEL"],
   ])("rejects invalid %o", (env, key) => {

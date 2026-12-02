@@ -11,7 +11,16 @@ afterEach(async () => {
 });
 
 async function start() {
-  bridge = createBridgeServer({ host: "127.0.0.1", port: 0 }, createLogger("silent"));
+  bridge = createBridgeServer(
+    {
+      host: "127.0.0.1",
+      port: 0,
+      publicHost: "127.0.0.1",
+      deviceToken: undefined,
+      allowedDevices: undefined,
+    },
+    createLogger("silent"),
+  );
   const addr = await bridge.listen();
   return `http://127.0.0.1:${String(addr.port)}`;
 }
@@ -31,7 +40,16 @@ describe("bridge server", () => {
   it("rejects listen when the port is taken", async () => {
     const base = await start();
     const port = Number(new URL(base).port);
-    const second = createBridgeServer({ host: "127.0.0.1", port }, createLogger("silent"));
+    const second = createBridgeServer(
+      {
+        host: "127.0.0.1",
+        port,
+        publicHost: "127.0.0.1",
+        deviceToken: undefined,
+        allowedDevices: undefined,
+      },
+      createLogger("silent"),
+    );
     await expect(second.listen()).rejects.toThrow(/EADDRINUSE/);
   });
 });

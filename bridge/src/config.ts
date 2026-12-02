@@ -4,6 +4,8 @@ import { z } from "zod";
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 
+const MAC_RE = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
+
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
 const envSchema = z.object({
@@ -13,6 +15,19 @@ const envSchema = z.object({
   DEVICE_TOKEN: z.preprocess(
     emptyToUndefined,
     z.string().min(16, "must be at least 16 characters").optional(),
+  ),
+  ALLOWED_DEVICES: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .transform((v) =>
+        v
+          .split(",")
+          .map((m) => m.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.string().regex(MAC_RE, "must be comma-separated MAC addresses")).min(1))
+      .optional(),
   ),
   COPILOT_WORKDIR: z.preprocess(emptyToUndefined, z.string().optional()),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
@@ -31,6 +46,8 @@ export interface Config {
   publicHost: string;
   /** Shared secret the device must present. Unset means no auth (local testing only). */
   deviceToken: string | undefined;
+  /** Lower-case MAC addresses allowed to connect. Unset means any device. */
+  allowedDevices: string[] | undefined;
   /** Absolute directory Copilot sessions run in. */
   copilotWorkdir: string;
   /** whisper.cpp server base URL. */
@@ -72,6 +89,7 @@ export function loadConfig(
     host: e.HOST,
     publicHost: e.PUBLIC_HOST ?? (opts.lanAddress ?? detectLanAddress)(),
     deviceToken: e.DEVICE_TOKEN,
+    allowedDevices: e.ALLOWED_DEVICES,
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
     sttUrl: e.STT_URL,
     ttsUrl: e.TTS_URL,

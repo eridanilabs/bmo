@@ -4,7 +4,42 @@ Host service that the device talks to. It will serve the xiaozhi OTA/config endp
 protocol, run speech-to-text and text-to-speech, and drive GitHub Copilot via the Copilot SDK. See
 [docs/protocol-mapping.md](../docs/protocol-mapping.md) and [docs/roadmap.md](../docs/roadmap.md).
 
-Current state: scaffold only (config, logging, `GET /healthz`).
+Current state: config, logging and the HTTP endpoints below; WebSocket, speech and Copilot are next.
+
+## Endpoints
+
+| Method and path           | Purpose                                                                 |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `GET /healthz`            | Liveness: `{"status":"ok","version":"..."}`                             |
+| `POST` or `GET /bmo/ota/` | Boot-time config check the firmware makes (point `CONFIG_OTA_URL` here) |
+
+The OTA reply tells the device where our WebSocket is and never offers a firmware update:
+
+```json
+{
+  "websocket": {
+    "url": "ws://<PUBLIC_HOST>:<PORT>/bmo/v1/",
+    "token": "<DEVICE_TOKEN or empty>",
+    "version": 1
+  },
+  "server_time": { "timestamp": 1796212684416, "timezone_offset": 0 },
+  "firmware": { "version": "<the device's own version>", "url": "" }
+}
+```
+
+- There is no `activation` section, so the device skips cloud binding.
+- `token` and `version` are always sent because the device stores these keys and would otherwise keep
+  stale values.
+- Requests need valid `Device-Id` (MAC) and `Client-Id` (UUID) headers (400 otherwise). With
+  `ALLOWED_DEVICES` set, other devices get 403.
+
+Try it:
+
+```sh
+curl -s -X POST http://localhost:8000/bmo/ota/ \
+  -H 'Device-Id: 28:84:85:a2:4d:68' -H 'Client-Id: 4f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c' \
+  -H 'Content-Type: application/json' -d '{"application":{"version":"2.6.0"}}'
+```
 
 ## Requirements
 
@@ -36,15 +71,16 @@ curl http://localhost:8000/healthz
 Read from environment variables. On startup the bridge loads `.env` from the current directory if it
 exists (or the file named by `ENV_FILE`). Invalid values make it exit with status 1 and a message.
 
-| Variable          | Default                 | Meaning                                                                                         |
-| ----------------- | ----------------------- | ----------------------------------------------------------------------------------------------- |
-| `PORT`            | `8000`                  | HTTP (OTA) and WebSocket port                                                                   |
-| `HOST`            | `0.0.0.0`               | Listen address                                                                                  |
-| `PUBLIC_HOST`     | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                     |
-| `DEVICE_TOKEN`    | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged) |
-| `COPILOT_WORKDIR` | current directory       | Directory Copilot works in                                                                      |
-| `STT_URL`         | `http://127.0.0.1:8080` | whisper.cpp server                                                                              |
-| `TTS_URL`         | `http://127.0.0.1:5000` | Piper server                                                                                    |
-| `LOG_LEVEL`       | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                  |
+| Variable          | Default                 | Meaning                                                                                                                                    |
+| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`            | `8000`                  | HTTP (OTA) and WebSocket port                                                                                                              |
+| `HOST`            | `0.0.0.0`               | Listen address                                                                                                                             |
+| `PUBLIC_HOST`     | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                                                                |
+| `DEVICE_TOKEN`    | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                            |
+| `ALLOWED_DEVICES` | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated |
+| `COPILOT_WORKDIR` | current directory       | Directory Copilot works in                                                                                                                 |
+| `STT_URL`         | `http://127.0.0.1:8080` | whisper.cpp server                                                                                                                         |
+| `TTS_URL`         | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
+| `LOG_LEVEL`       | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                             |
 
 The token is masked in logs.

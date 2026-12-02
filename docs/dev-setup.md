@@ -40,6 +40,14 @@ Host tools are pinned in [`mise.toml`](../mise.toml) and managed with [mise](htt
 The pins in `mise.toml` override any global mise defaults (for example a global `node = "latest"`)
 while you're inside the repo.
 
+### Bridge
+
+```sh
+cd bridge && mise exec -- npm ci && mise exec -- npm run dev
+```
+
+See [bridge/README.md](../bridge/README.md) for scripts and configuration.
+
 ## Firmware toolchain (ESP-IDF)
 
 The firmware ([firmware/README.md](../firmware/README.md)) is built with ESP-IDF. xiaozhi-esp32 requires

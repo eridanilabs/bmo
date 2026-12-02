@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, describeConfig, loadConfig } from "../src/config.js";
+
+const opts = { cwd: "/srv/bmo", lanAddress: () => "192.168.1.50" };
+
+describe("loadConfig", () => {
+  it("applies defaults when nothing is set", () => {
+    expect(loadConfig({}, opts)).toEqual({
+      port: 8000,
+      host: "0.0.0.0",
+      publicHost: "192.168.1.50",
+      deviceToken: undefined,
+      copilotWorkdir: "/srv/bmo",
+      sttUrl: "http://127.0.0.1:8080",
+      ttsUrl: "http://127.0.0.1:5000",
+      logLevel: "info",
+    });
+  });
+
+  it("treats empty values (as left by .env.example) as unset", () => {
+    const c = loadConfig(
+      { PORT: "", PUBLIC_HOST: "", DEVICE_TOKEN: " ", COPILOT_WORKDIR: "" },
+      opts,
+    );
+    expect(c.port).toBe(8000);
+    expect(c.publicHost).toBe("192.168.1.50");
+    expect(c.deviceToken).toBeUndefined();
+  });
+
+  it("parses explicit values and resolves the workdir against cwd", () => {
+    const c = loadConfig(
+      {
+        PORT: "9001",
+        PUBLIC_HOST: "bmo.local",
+        DEVICE_TOKEN: "0123456789abcdef",
+        COPILOT_WORKDIR: "projects/demo",
+        LOG_LEVEL: "debug",
+      },
+      opts,
+    );
+    expect(c).toMatchObject({
+      port: 9001,
+      publicHost: "bmo.local",
+      deviceToken: "0123456789abcdef",
+      copilotWorkdir: "/srv/bmo/projects/demo",
+      logLevel: "debug",
+    });
+  });
+
+  it.each([
+    [{ PORT: "70000" }, "PORT"],
+    [{ PORT: "abc" }, "PORT"],
+    [{ DEVICE_TOKEN: "short" }, "DEVICE_TOKEN"],
+    [{ STT_URL: "not a url" }, "STT_URL"],
+    [{ LOG_LEVEL: "loud" }, "LOG_LEVEL"],
+  ])("rejects invalid %o", (env, key) => {
+    expect(() => loadConfig(env, opts)).toThrow(ConfigError);
+    expect(() => loadConfig(env, opts)).toThrow(key);
+  });
+});
+
+describe("describeConfig", () => {
+  it("masks the device token", () => {
+    const c = loadConfig({ DEVICE_TOKEN: "0123456789abcdef" }, opts);
+    expect(describeConfig(c).deviceToken).toBe("***");
+    expect(JSON.stringify(describeConfig(c))).not.toContain("0123456789abcdef");
+    expect(describeConfig(loadConfig({}, opts)).deviceToken).toBe("(unset)");
+  });
+});

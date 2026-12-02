@@ -2,7 +2,6 @@ name: Epic
 description: A large body of work made of stories
 title: "Epic: "
 labels: ["type:epic"]
-type: Feature
 body:
   - type: textarea
     id: goal

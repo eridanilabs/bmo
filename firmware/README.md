@@ -46,7 +46,9 @@ Install the toolchain and set up serial access first ([docs/dev-setup.md](../doc
 run from the repo root:
 
 ```bash
-firmware/scripts/build.sh               # waveshare/esp32-s3-touch-lcd-4b, en-US, "Hi ESP" wake word
+firmware/scripts/build.sh               # BMO build: en-US, "Hi ESP" wake word, OTA URL -> bridge on this host
+BRIDGE_HOST=10.0.0.28 firmware/scripts/build.sh   # bridge on another host (also BRIDGE_PORT, or OTA_URL)
+STOCK=1 firmware/scripts/build.sh       # unmodified upstream config (public xiaozhi cloud)
 firmware/scripts/flash.sh               # PORT=/dev/ttyACM0 by default
 firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+] to exit)
 . scripts/idf-env.sh && python firmware/scripts/bootlog.py --seconds 20   # reset and save a boot log
@@ -56,6 +58,15 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   the board's `config.json` sdkconfig options (`CONFIG_USE_DEVICE_AEC=y`). Override with the `BOARD`,
   `VARIANT` and `LANGUAGE` env vars, or pass extra `build.py` args such as `--wake-word disabled`. The first
   build takes about 3–4 minutes.
+- By default `build.sh` produces the **BMO build**: the board config plus
+  [`sdkconfig.bmo.defaults`](sdkconfig.bmo.defaults) plus
+  `CONFIG_OTA_URL="http://<BRIDGE_HOST>:<BRIDGE_PORT>/bmo/ota/"`. `BRIDGE_HOST` defaults to this machine's
+  LAN IPv4 and `BRIDGE_PORT` to 8000. At boot the device asks that URL for its WebSocket config, so the
+  bridge must be reachable from the device's Wi-Fi network (a guest network that isolates clients won't
+  work). `build.py` only reads board configs from `main/boards/<board>/`, so `build.sh` writes a temporary
+  `config.bmo.json` there, builds with `-c config.bmo.json`, and deletes it on exit. The submodule stays
+  clean, with no changes to upstream's build script. Changing the URL means rebuilding and reflashing.
+  A URL saved in the device's Wi-Fi portal (advanced settings) overrides the built-in one, so leave it empty.
 - Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
   (written at offset 0x0).
 - `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it
@@ -89,6 +100,23 @@ Stock xiaozhi v2.6.0 (fork `bmo` at 71add18), built with ESP-IDF v6.1.1, en-US. 
 
 Expected harmless warnings: `Emoji not found` for some icons, `st7701_rgb ... overwritten by external
 initialization sequence`, and the I2S RX master-to-slave switch for full duplex.
+
+### Wi-Fi setup and connecting to the bridge (verified, #18)
+
+1. Start the bridge (`cd bridge && npm run dev`), then flash the BMO build.
+2. With no saved Wi-Fi, the device starts hotspot `Xiaozhi-<MAC>`. Join it, open `http://192.168.4.1`,
+   and pick a **2.4 GHz** network on the same LAN as the bridge.
+3. The device reboots, joins Wi-Fi and `POST`s to the bridge's `/bmo/ota/`. The bridge logs
+   `ota: device checked in`, and the device logs `Current is the latest version` and `Activation done`
+   with no binding code, then goes idle ("Hi, ESP").
+4. It then connects to `ws://<bridge>:8000/bmo/v1/` (protocol version 1).
+
+To forget the saved Wi-Fi and start over, erase the NVS partition. This also resets the device's
+client UUID and volume:
+
+```bash
+. scripts/idf-env.sh && esptool.py --chip esp32s3 -p /dev/ttyACM0 erase_region 0x9000 0x4000
+```
 
 ## Syncing with upstream
 

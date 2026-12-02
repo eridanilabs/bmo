@@ -1,0 +1,8 @@
+# BMO firmware overlay: extra sdkconfig options appended to the board's own config by
+# firmware/scripts/build.sh (unless STOCK=1). One CONFIG_*=value per line.
+#
+# CONFIG_OTA_URL is not set here because it depends on where the bridge runs; build.sh adds
+# CONFIG_OTA_URL="http://<BRIDGE_HOST>:<BRIDGE_PORT>/bmo/ota/" (or $OTA_URL).
+
+# Keep on-device acoustic echo cancellation (uses ES7210 channel 1 as the playback reference).
+CONFIG_USE_DEVICE_AEC=y

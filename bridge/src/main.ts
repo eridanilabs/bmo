@@ -1,0 +1,49 @@
+import { existsSync } from "node:fs";
+import { ConfigError, describeConfig, loadConfig } from "./config.js";
+import { createLogger } from "./logger.js";
+import { createBridgeServer } from "./server.js";
+import { VERSION } from "./version.js";
+
+const envFile = process.env.ENV_FILE ?? ".env";
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  if (err instanceof ConfigError) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  throw err;
+}
+
+const logger = createLogger(config.logLevel);
+logger.info({ version: VERSION, config: describeConfig(config) }, "starting bmo bridge");
+if (!config.deviceToken) {
+  logger.warn("DEVICE_TOKEN is not set: any device on the network can connect");
+}
+
+const bridge = createBridgeServer(config, logger);
+const addr = await bridge.listen();
+logger.info({ address: addr.address, port: addr.port }, "listening");
+
+let stopping = false;
+const shutdown = (signal: string) => {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, "shutting down");
+  bridge.close().then(
+    () => process.exit(0),
+    (err: unknown) => {
+      logger.error({ err }, "error during shutdown");
+      process.exit(1);
+    },
+  );
+};
+process.on("SIGINT", () => {
+  shutdown("SIGINT");
+});
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM");
+});

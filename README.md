@@ -33,6 +33,7 @@ all run on the host.
 - [docs/protocol-mapping.md](docs/protocol-mapping.md): how the device↔server protocol maps to Copilot
   events and BMO face states.
 - [firmware/README.md](firmware/README.md): the xiaozhi-esp32 fork submodule and how to sync it with upstream.
+- [bridge/README.md](bridge/README.md): the host bridge service (Node/TypeScript), its scripts and configuration.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),
@@ -41,7 +42,8 @@ all run on the host.
 ## Status
 
 Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). Firmware
-base added as a submodule; no BMO-specific firmware or bridge code yet.
+base added as a submodule and verified on the hardware. The bridge scaffold (`bridge/`) is in place; the
+protocol, speech and Copilot pieces are in progress.
 
 Clone with submodules: `git clone --recurse-submodules https://github.com/eridanilabs/bmo.git`.
 

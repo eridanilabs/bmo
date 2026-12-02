@@ -8,10 +8,11 @@ Current state: config, logging and the HTTP endpoints below; WebSocket, speech a
 
 ## Endpoints
 
-| Method and path           | Purpose                                                                 |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `GET /healthz`            | Liveness: `{"status":"ok","version":"..."}`                             |
-| `POST` or `GET /bmo/ota/` | Boot-time config check the firmware makes (point `CONFIG_OTA_URL` here) |
+| Method and path            | Purpose                                                                 |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `GET /healthz`             | Liveness: `{"status":"ok","version":"..."}`                             |
+| `POST` or `GET /bmo/ota/`  | Boot-time config check the firmware makes (point `CONFIG_OTA_URL` here) |
+| `GET /bmo/v1/` (WebSocket) | Device session: JSON control messages and Opus audio frames             |
 
 The OTA reply tells the device where our WebSocket is and never offers a firmware update:
 
@@ -40,6 +41,18 @@ curl -s -X POST http://localhost:8000/bmo/ota/ \
   -H 'Device-Id: 28:84:85:a2:4d:68' -H 'Client-Id: 4f1c2b3a-1d2e-4f5a-8b6c-7d8e9f0a1b2c' \
   -H 'Content-Type: application/json' -d '{"application":{"version":"2.6.0"}}'
 ```
+
+### WebSocket handshake
+
+The upgrade is rejected before any WebSocket traffic when:
+
+- `Device-Id` or `Client-Id` is invalid (400).
+- The device isn't in `ALLOWED_DEVICES` (403).
+- `DEVICE_TOKEN` is set and `Authorization: Bearer <token>` doesn't match (401).
+- `Protocol-Version` is anything other than `1` (400).
+
+The device must send its `hello` first, within 10 s. The bridge replies with a `session_id` and
+24 kHz, 60 ms Opus downlink `audio_params`. A device that reconnects replaces its previous connection.
 
 ### WebSocket messages
 

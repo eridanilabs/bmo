@@ -141,9 +141,10 @@ Views: **Dev loop** (open leaf issues sorted by Loop order), **Board** (by Statu
 | 19 | #28 | Set up Piper for local text-to-speech | story | #4 | M3 · Talk to Copilot | #10 |
 | 20 | #29 | TTS adapter in the bridge | story | #4 | M3 · Talk to Copilot | #28, #23 |
 | 21 | #30 | Speech text normalizer and streaming sentence chunker | story | #4 | M3 · Talk to Copilot | #15 |
+| 21.5 | #85 | Server-side VAD / end-of-speech detection for auto and realtime listen modes | task | #31 | M3 · Talk to Copilot | #22, #23 |
 | 22 | #32 | Turn state machine (idle/listening/transcribing/thinking/speaking) | task | #31 | M3 · Talk to Copilot | #22 |
 | 23 | #33 | TTS playback queue with real-time pacing | task | #31 | M3 · Talk to Copilot | #32, #29 |
-| 24 | #34 | Echo brain and end-to-end wiring | task | #31 | M3 · Talk to Copilot | #33, #27, #30, #25 |
+| 24 | #34 | Echo brain and end-to-end wiring | task | #31 | M3 · Talk to Copilot | #33, #27, #30, #25, #85 |
 | 25 | #35 | Spike: Copilot SDK in the bridge | story | #5 | M3 · Talk to Copilot | #15 |
 | 26 | #37 | Copilot session lifecycle per device | task | #36 | M3 · Talk to Copilot | #35 |
 | 27 | #38 | Voice-oriented system message | task | #36 | M3 · Talk to Copilot | #37 |

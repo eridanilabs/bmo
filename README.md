@@ -41,6 +41,10 @@ all run on the host.
 
 Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). No firmware or bridge code yet.
 
+## License
+
+[MIT](LICENSE). See [CONTRIBUTING.md](CONTRIBUTING.md) for how work is organized and contributed.
+
 ## Third-party notices and disclaimer
 
 - **BMO** and **Adventure Time** are trademarks and copyrighted works of Cartoon Network / Warner Bros.

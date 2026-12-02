@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Config } from "./config.js";
+import { attachDeviceSocket, type DeviceSocketOptions } from "./device-socket.js";
 import type { Logger } from "./logger.js";
 import { handleOta, type OtaConfig } from "./ota.js";
 import { VERSION } from "./version.js";
@@ -23,6 +24,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 export function createBridgeServer(
   config: Pick<Config, "host"> & OtaConfig,
   logger: Logger,
+  options: DeviceSocketOptions = {},
 ): BridgeServer {
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://bridge.local");
@@ -47,6 +49,7 @@ export function createBridgeServer(
   };
 
   const server = createServer(handle);
+  const devices = attachDeviceSocket(server, config, logger, options);
 
   return {
     server,
@@ -64,6 +67,7 @@ export function createBridgeServer(
           if (err) reject(err);
           else resolve();
         });
+        devices.close();
         server.closeAllConnections();
       }),
   };

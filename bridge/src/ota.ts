@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.js";
+import { identifyDevice } from "./device-identity.js";
 import type { Logger } from "./logger.js";
 
 /** Path the device's WebSocket connects to (advertised in the OTA reply). */
@@ -8,8 +9,6 @@ export const WEBSOCKET_PATH = "/bmo/v1/";
 export const PROTOCOL_VERSION = 1;
 
 const MAX_BODY_BYTES = 16 * 1024;
-const MAC_RE = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type OtaConfig = Pick<Config, "port" | "publicHost" | "deviceToken" | "allowedDevices">;
 
@@ -101,24 +100,13 @@ export async function handleOta(
   config: OtaConfig,
   logger: Logger,
 ): Promise<void> {
-  const deviceId = req.headers["device-id"];
-  const clientId = req.headers["client-id"];
-  if (typeof deviceId !== "string" || !MAC_RE.test(deviceId)) {
-    logger.warn({ deviceId }, "ota: missing or invalid Device-Id");
-    sendJson(res, 400, { error: "invalid_device_id" });
+  const id = identifyDevice(req.headers, config.allowedDevices);
+  if (!id.ok) {
+    logger.warn({ deviceId: id.deviceId, clientId: id.clientId }, `ota: ${id.error}`);
+    sendJson(res, id.status, { error: id.error });
     return;
   }
-  if (typeof clientId !== "string" || !UUID_RE.test(clientId)) {
-    logger.warn({ deviceId, clientId }, "ota: missing or invalid Client-Id");
-    sendJson(res, 400, { error: "invalid_client_id" });
-    return;
-  }
-  const mac = deviceId.toLowerCase();
-  if (config.allowedDevices && !config.allowedDevices.includes(mac)) {
-    logger.warn({ deviceId: mac, clientId }, "ota: device not in ALLOWED_DEVICES");
-    sendJson(res, 403, { error: "device_not_allowed" });
-    return;
-  }
+  const { deviceId: mac, clientId } = id;
 
   const body = req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : "";
   if (body === undefined) {

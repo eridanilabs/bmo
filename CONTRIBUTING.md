@@ -29,7 +29,8 @@ blockers are closed.
 3. **Implement:** keep the change scoped to the issue. Add or update tests where applicable, and update
    any docs the change affects.
 4. **Pull request:** open a PR whose body includes `Closes #<number>`, then set Status to `In Review`.
-   CI must pass.
+   CI must pass: the `bridge` check ([.github/workflows/bridge.yml](.github/workflows/bridge.yml): format,
+   lint, typecheck, tests, build) is required on `main`.
 5. **Merge:** squash-merge and delete the branch. Closing the issue moves it to `Done` automatically.
 6. **Unblock:** move newly unblocked issues from `Todo` to `Ready`. Close a parent story or epic when all
    its children are closed.

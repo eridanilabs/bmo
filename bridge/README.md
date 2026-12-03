@@ -101,6 +101,23 @@ Manual mode is left to the device's `listen stop`. See
 See [docs/audio.md](../docs/audio.md) for the formats and why this Opus library was chosen.
 `OPUS_FORCE_WASM=1` forces the WASM build of libopus instead of the native one.
 
+### Playback and loopback
+
+`src/playback.ts` streams Opus to the device the way the firmware expects: `tts start` (plus
+`sentence_start` with the text to show), a short delay so the device has entered its speaking state
+(audio arriving earlier is dropped), frames paced to real time with a few frames of prebuffer (the
+device queues at most 20 and drops the rest), then `tts stop` once the last frame has played. An
+abort, a closed session or a failing source still ends with `tts stop`.
+
+`LOOPBACK=1` plays every utterance straight back to the device, which tests the whole audio path
+(mic → end-of-speech detection → Opus → speaker) without STT or TTS. Listening pauses during
+playback so the bridge doesn't hear its own echo, and the device's `abort` stops playback.
+
+```sh
+LOOPBACK=1 npm run dev                                                 # then press BOOT and speak
+npm run fake-device -- --wav hello.wav --mode realtime --out echo.wav  # or without the board
+```
+
 ### Fake device
 
 `src/fake-device.ts` speaks the same OTA and WebSocket dialogue as the firmware, so the bridge can be
@@ -179,6 +196,7 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `VAD_NO_SPEECH_MS`  | `10000`                 | Silence before "no speech" is reported                                                                                                     |
 | `VAD_PREROLL_MS`    | `300`                   | Audio kept from before speech started                                                                                                      |
 | `RECORD_DIR`        | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                       |
+| `LOOPBACK`          | `0`                     | `1` plays each utterance back to the device (see [Playback and loopback](#playback-and-loopback))                                          |
 | `LOG_LEVEL`         | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                             |
 
 The token is masked in logs.

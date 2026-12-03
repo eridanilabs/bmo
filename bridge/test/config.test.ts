@@ -23,6 +23,7 @@ describe("loadConfig", () => {
         noSpeechMs: 10000,
         prerollMs: 300,
       },
+      loopback: false,
       recordDir: undefined,
       logLevel: "info",
     });
@@ -47,6 +48,7 @@ describe("loadConfig", () => {
         ALLOWED_DEVICES: "28:84:85:A2:4D:68, aa:bb:cc:dd:ee:ff",
         COPILOT_WORKDIR: "projects/demo",
         RECORD_DIR: "recordings",
+        LOOPBACK: "1",
         VAD_MIN_DB: "-60",
         VAD_SILENCE_MS: "900",
         LOG_LEVEL: "debug",
@@ -60,6 +62,7 @@ describe("loadConfig", () => {
       allowedDevices: ["28:84:85:a2:4d:68", "aa:bb:cc:dd:ee:ff"],
       copilotWorkdir: "/srv/bmo/projects/demo",
       recordDir: "/srv/bmo/recordings",
+      loopback: true,
       endpointer: { minLevelDb: -60, silenceMs: 900, startMs: 180 },
       logLevel: "debug",
     });
@@ -74,6 +77,7 @@ describe("loadConfig", () => {
     [{ STT_URL: "not a url" }, "STT_URL"],
     [{ LOG_LEVEL: "loud" }, "LOG_LEVEL"],
     [{ VAD_MIN_DB: "10" }, "VAD_MIN_DB"],
+    [{ LOOPBACK: "yes" }, "LOOPBACK"],
     [{ VAD_SILENCE_MS: "-1" }, "VAD_SILENCE_MS"],
   ])("rejects invalid %o", (env, key) => {
     expect(() => loadConfig(env, opts)).toThrow(ConfigError);

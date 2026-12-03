@@ -52,6 +52,13 @@ const envSchema = z.object({
   VAD_MAX_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.maxSpeechMs),
   VAD_NO_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.noSpeechMs),
   VAD_PREROLL_MS: ms(DEFAULT_PREROLL_MS),
+  LOOPBACK: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(["0", "1", "false", "true"])
+      .default("0")
+      .transform((v) => v === "1" || v === "true"),
+  ),
   RECORD_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default("info")),
 });
@@ -77,6 +84,8 @@ export interface Config {
   ttsUrl: string;
   /** Server-side end-of-speech detection (auto/realtime listen modes). */
   endpointer: EndpointerConfig;
+  /** Play each utterance straight back to the device instead of answering (audio path test). */
+  loopback: boolean;
   /** Absolute directory to save each session's audio to as WAV (debugging). Unset: off. */
   recordDir: string | undefined;
   logLevel: LogLevel;
@@ -127,6 +136,7 @@ export function loadConfig(
       noSpeechMs: e.VAD_NO_SPEECH_MS,
       prerollMs: e.VAD_PREROLL_MS,
     },
+    loopback: e.LOOPBACK,
     recordDir: e.RECORD_DIR === undefined ? undefined : path.resolve(cwd, e.RECORD_DIR),
     logLevel: e.LOG_LEVEL,
   };

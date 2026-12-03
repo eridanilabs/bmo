@@ -77,3 +77,31 @@ export function frames(pcm: Int16Array, size: number): Int16Array[] {
   for (let i = 0; i + size <= pcm.length; i += size) out.push(pcm.subarray(i, i + size));
   return out;
 }
+
+/** `seconds` of digital silence at 16 kHz. */
+export const silence = (seconds: number, rate = 16000) =>
+  new Int16Array(Math.round(rate * seconds));
+
+export function cat(...parts: Int16Array[]): Int16Array {
+  const out = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+/** A spoken turn at 16 kHz: `pre` s of background, `speech` s of speech over it, `post` s more. */
+export function utterance(o: {
+  pre: number;
+  speech: number;
+  post: number;
+  speechDb?: number;
+  noiseDb?: number;
+}): Int16Array {
+  const rate = 16000;
+  const total = o.pre + o.speech + o.post;
+  const voice = cat(silence(o.pre), speechLike(rate, o.speech, o.speechDb ?? -30), silence(o.post));
+  return mix(voice, noise(rate, total, o.noiseDb ?? -65));
+}

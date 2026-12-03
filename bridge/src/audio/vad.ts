@@ -67,6 +67,8 @@ export class EnergyVad {
   private speechMs = 0;
   private waitedMs = 0;
   private noSpeechSent = false;
+  private _lastLevelDb = SILENCE_DB;
+  private _lastVoiced = false;
 
   constructor(config: Partial<VadConfig> = {}) {
     this.config = { ...DEFAULT_VAD_CONFIG, ...config };
@@ -78,6 +80,26 @@ export class EnergyVad {
 
   get noiseFloorDb(): number {
     return this.history.length > 0 ? Math.min(...this.history) : MAX_SEED_DB;
+  }
+
+  /** Level (dBFS) of the last frame processed. */
+  get lastLevelDb(): number {
+    return this._lastLevelDb;
+  }
+
+  /** Whether the last frame processed counted as voiced. */
+  get lastVoiced(): boolean {
+    return this._lastVoiced;
+  }
+
+  /**
+   * Starts a new listening period already in speech that began `ms` ago, e.g. when another
+   * detector heard it first. The noise floor history is kept.
+   */
+  startSpeech(ms = 0): void {
+    this.reset();
+    this.speaking = true;
+    this.speechMs = ms;
   }
 
   /** Starts a new listening period. The noise floor history is kept. */
@@ -99,6 +121,8 @@ export class EnergyVad {
     this.history.push(level);
     while (this.history.length > Math.max(2, Math.ceil(NOISE_WINDOW_MS / ms))) this.history.shift();
     const voiced = level >= c.minLevelDb && level >= this.noiseFloorDb + c.marginDb;
+    this._lastLevelDb = level;
+    this._lastVoiced = voiced;
 
     if (this.speaking) {
       this.speechMs += ms;

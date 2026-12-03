@@ -75,7 +75,9 @@ describe("turnHandlers", () => {
     bridge = undefined;
   });
 
-  async function start(options: Partial<TurnPipelineOptions> & { vad?: boolean } = {}) {
+  async function start(
+    options: Partial<TurnPipelineOptions> & { vad?: boolean; bargeIn?: boolean } = {},
+  ) {
     bridge = createBridgeServer(
       {
         host: "127.0.0.1",
@@ -88,7 +90,11 @@ describe("turnHandlers", () => {
       {
         onDevice: (conn) => {
           const endpointer = options.vad
-            ? new Endpointer({ ...new EnergyVad().config, prerollMs: 300 })
+            ? new Endpointer({
+                ...new EnergyVad().config,
+                prerollMs: 300,
+                bargeIn: { enabled: options.bargeIn ?? false, marginDb: 18, startMs: 400 },
+              })
             : undefined;
           new DeviceSession(
             conn,
@@ -252,6 +258,52 @@ describe("turnHandlers", () => {
     // Listening again after the reply.
     await device.streamPcm(speech, { paceMs: 0 });
     await device.waitFor((m) => m.type === "stt" && m.text === "turn 2");
+    await device.close();
+  });
+
+  it("stops talking and answers instead when the user talks over the reply", async () => {
+    const contexts: BrainContext[] = [];
+    let turns = 0;
+    const device = await start({
+      vad: true,
+      bargeIn: true,
+      stt: stubStt(() => `turn ${String(++turns)}`),
+      brain: {
+        async *reply(text, context) {
+          contexts.push(context);
+          yield `Answering ${text}. `;
+          await sleep(5000, undefined, { signal: context.signal });
+        },
+      },
+      tts: {
+        synthesize: () =>
+          Promise.resolve({
+            pcm: sine(440, DOWNLINK_SAMPLE_RATE, 5),
+            sampleRate: DOWNLINK_SAMPLE_RATE,
+            elapsedMs: 1,
+          }),
+      },
+      playback: { startDelayMs: 0 }, // real time: 5 s
+    });
+    device.listenStart("realtime");
+    await device.streamPcm(utterance({ pre: 0.5, speech: 1, post: 1 }), { paceMs: 0 });
+    await device.waitFor(isTts("sentence_start"));
+
+    await device.streamPcm(utterance({ pre: 0.5, speech: 1.5, post: 1.2 }), { paceMs: 0 });
+    await device.waitFor((m) => m.type === "stt" && m.text === "turn 2", { timeoutMs: 2000 });
+    expect(contexts[0]?.signal.aborted).toBe(true);
+    expect(
+      device.messages
+        .filter((m) => m.type === "stt" || m.type === "tts")
+        .map(label)
+        .slice(0, 5),
+    ).toEqual([
+      "stt:turn 1",
+      "tts:start",
+      "tts:sentence_start:Answering turn 1.",
+      "tts:stop",
+      "stt:turn 2",
+    ]);
     await device.close();
   });
 

@@ -64,7 +64,7 @@ ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
 | Each completed sentence | Send `{"type":"tts","state":"sentence_start","text":"…"}`, then TTS → Opus binary frames. If the face is `thinking` and Copilot isn't working on a tool, send `{"type":"llm","emotion":"happy"}` | **Speaking**: mouth driven by playback amplitude, subtitle shows sentence |
 | Copilot turn finished (idle event) and audio drained | Send `{"type":"tts","state":"stop"}`. No closing emotion: the firmware sets `neutral` itself on entering listening or idle | Return to **Idle** (blinking) or **Listening** if in continuous mode |
 | Copilot permission request (run command, write file, …) | Speak "Should I run X?" and open a listen window; map "yes"/"no" to the permission callback | **Questioning** face (raised brow, "?") |
-| Device sends `{"type":"abort"}` (tap screen / barge-in) | Cancel the in-flight Copilot turn, stop TTS stream | Back to **Listening** |
+| Device sends `{"type":"abort"}` (tap while speaking; wake word, with `"reason":"wake_word_detected"`), or the user talks over the reply (bridge-side barge-in, realtime mode, `BARGE_IN=1`) | Cancel the in-flight Copilot turn (`session.abort()`), stop synthesis and send `{"type":"tts","state":"stop"}` if playback had started. After barge-in, what the user said becomes the next utterance | Back to **Listening** (idle in manual mode). The firmware stays in speaking until `tts stop` |
 | Error (STT failed, Copilot error, disconnect) | Send `{"type":"alert","status":"…","message":"…","emotion":"sad"}` | **Confused / sad** face with short message |
 
 ## Design notes

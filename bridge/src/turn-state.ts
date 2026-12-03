@@ -16,7 +16,7 @@ export type TurnEvent =
   | { type: "reply_start" }
   /** The reply finished playing (or there was nothing to say). */
   | { type: "reply_done" }
-  /** The device sent `abort` (e.g. the user tapped the screen). */
+  /** The device sent `abort` (e.g. the user tapped the screen), or the user talked over the reply. */
   | { type: "abort" }
   /** STT, the brain or TTS failed. */
   | { type: "error"; message: string }

@@ -177,18 +177,46 @@ private:
     std::vector<uint8_t> rgb_;
 };
 
+// A state on the command line: a preset name, or "<name>+talk" for its talking face (BmoDisplay's
+// face while the device speaks).
+struct State {
+    std::string name;
+    bool talking = false;
+    bmo::Face face;
+    bmo::MotionOptions options;
+};
+
+bool Resolve(const std::string& spec, State* state) {
+    static const std::string kTalk = "+talk";
+    state->talking = spec.size() > kTalk.size() &&
+                     spec.compare(spec.size() - kTalk.size(), kTalk.size(), kTalk) == 0;
+    state->name = state->talking ? spec.substr(0, spec.size() - kTalk.size()) : spec;
+    if (!bmo::FindPreset(state->name.c_str(), &state->face)) {
+        std::fprintf(stderr, "unknown state: %s\n", spec.c_str());
+        return false;
+    }
+    state->options = bmo::MotionFor(state->name.c_str());
+    if (state->talking &&
+        !bmo::TalkingFace(state->name.c_str(), &state->face, &state->options)) {
+        state->talking = false;
+    }
+    return true;
+}
+
 int RenderStates(const std::string& out, std::vector<std::string> names) {
     if (names.empty()) {
         for (size_t i = 0; i < bmo::kPresetCount; i++) names.push_back(bmo::kPresetNames[i]);
     }
     Sheet sheet(names.size());
     for (const std::string& name : names) {
-        bmo::Face f;
-        if (!bmo::FindPreset(name.c_str(), &f)) {
-            std::fprintf(stderr, "unknown state: %s\n", name.c_str());
+        State state;
+        if (!Resolve(name, &state)) {
             return 2;
         }
-        const std::vector<uint8_t> rgb = Render(f);
+        if (state.talking) {
+            state.face.open = 0.7f;  // mid-word, like the speaking mockup
+        }
+        const std::vector<uint8_t> rgb = Render(state.face);
         const std::string path = out + "/" + name + ".png";
         if (!WritePng(path.c_str(), rgb, kSize, kSize)) {
             std::perror(path.c_str());
@@ -207,10 +235,18 @@ float SpeechLevel(uint32_t t) {
     return 0.25f + 0.65f * syllable * (t % 1000 < 700 ? 1.0f : 0.4f);
 }
 
+// A made-up playback level in dBFS for talking: two sentences of syllables with a pause between.
+float PlaybackDb(uint32_t t) {
+    if (t < 300 || (t >= 1900 && t < 2300) || t >= 3900) return bmo::FaceMotion::kLipFloorDb - 50;
+    const float syllable = std::fabs(std::sin(3.14159265f * t / 170));
+    return -46 + 34 * syllable * (t % 800 < 560 ? 1.0f : 0.55f);
+}
+
 // Runs a state's motion the way BmoDisplay does (a 33 ms timer, redrawing only on change) and
 // reports what it did, with filmstrips of the start and of the first blink and glance. `heard`
 // plays the heard nod over thinking at 300 ms; `listening` follows SpeechLevel; `starting` wakes
-// up; `<from>:<to>` changes state at 600 ms, the way BmoDisplay does.
+// up; `<from>:<to>` changes state at 600 ms, the way BmoDisplay does; `+talk` states follow
+// PlaybackDb.
 int RenderMotion(const std::string& out, const std::string& state, int seconds, uint32_t seed) {
     constexpr uint32_t kFrameMs = 33;
     constexpr uint32_t kSwitchAt = 600;
@@ -219,14 +255,13 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
     const size_t colon = state.find(':');
     const std::string first = heard ? "thinking" : starting ? "neutral" : state.substr(0, colon);
     const std::string second = colon == std::string::npos ? first : state.substr(colon + 1);
-    const char* base_state = second.c_str();  // the state the face settles in
-    bmo::Face base, to;
-    if (!bmo::FindPreset(first.c_str(), &base) || !bmo::FindPreset(second.c_str(), &to)) {
-        std::fprintf(stderr, "unknown state: %s\n", state.c_str());
+    State from, to;
+    if (!Resolve(first, &from) || !Resolve(second, &to)) {
         return 2;
     }
+    bmo::Face base = from.face;
     bmo::FaceMotion motion(seed);
-    motion.SetOptions(bmo::MotionFor(first.c_str()), 0);
+    motion.SetOptions(from.options, 0);
     if (heard) motion.StartHeard(300);
     if (starting) motion.StartWake(0);
 
@@ -238,7 +273,8 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         std::perror(csv_path.c_str());
         return 1;
     }
-    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_x,offset_y,dots,level,mark_dy,mark_angle,changed\n");
+    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_x,offset_y,dots,level,mark_dy,mark_angle,open,"
+                      "playback_db,changed\n");
 
     std::vector<bmo::Face> frames;
     std::vector<uint32_t> times;
@@ -246,24 +282,24 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
     size_t redraws = 0;
     for (uint32_t t = 0; t <= static_cast<uint32_t>(seconds) * 1000; t += kFrameMs) {
         if (second != first && t >= kSwitchAt && t < kSwitchAt + kFrameMs) {
-            const bool slow = first == "sad" || second == "sad";
             motion.StartTransition(shown, t,
-                                   slow ? bmo::FaceMotion::kSlowTransitionLength
-                                        : bmo::FaceMotion::kTransitionLength);
-            base = to;
-            motion.SetOptions(bmo::MotionFor(base_state), t);
+                                   bmo::TransitionLength(from.name.c_str(), from.talking,
+                                                         to.name.c_str(), to.talking));
+            base = to.face;
+            motion.SetOptions(to.options, t);
         }
         bmo::Face f = base;
         motion.SetInputLevel(SpeechLevel(t));
+        motion.SetOutputLevel(PlaybackDb(t));
         motion.Apply(t, &f);
         const bool changed = !(f == shown) || t == 0;
         if (changed) redraws++;
         shown = f;
         frames.push_back(f);
         times.push_back(t);
-        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%d\n", t, f.left.lid,
-                     f.look_x, f.look_y, f.offset_x, f.offset_y, f.dots, f.level, f.mark_dy,
-                     f.mark_angle, changed ? 1 : 0);
+        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%.3f,%.1f,%d\n", t,
+                     f.left.lid, f.look_x, f.look_y, f.offset_x, f.offset_y, f.dots, f.level,
+                     f.mark_dy, f.mark_angle, f.open, PlaybackDb(t), changed ? 1 : 0);
     }
     std::fclose(csv);
     std::printf("wrote %s\n", csv_path.c_str());
@@ -291,7 +327,7 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         transitions.push_back({kSwitchAt / kFrameMs + 1, (kSwitchAt + 400) / kFrameMs});
     }
     // Only states that glance; the dart moves the eyes all the time.
-    const bool glancing = bmo::MotionFor(base_state).glance;
+    const bool glancing = to.options.glance;
     const auto glances = spans([&](const bmo::Face& f) {
         return glancing && (f.look_x != base.look_x || f.look_y != base.look_y);
     });
@@ -343,7 +379,9 @@ int main(int argc, char** argv) {
                      "motion and writes <state>.csv and filmstrips: start.png, blink.png,\n"
                      "glance.png.\n"
                      "listening gets a made-up mic level; heard nods over thinking at 300 ms;\n"
-                     "starting wakes up; <from>:<to> changes state at 600 ms (transition.png).\n",
+                     "starting wakes up; <from>:<to> changes state at 600 ms (transition.png).\n"
+                     "<state>+talk is the state's talking face (device speaking), its mouth\n"
+                     "following a made-up playback level.\n",
                      argv[0], argv[0]);
         return 2;
     }

@@ -213,6 +213,15 @@ The mouth follows what BMO is actually saying (#55):
 
 Tune the two dBFS numbers on the board with real Piper speech (#57 records the values used).
 
+How it's built (#57): while the device state is *speaking*, `BmoDisplay` shows the state's talking
+face, `bmo::TalkingFace` in `bmo_motion.cc`. It has the `speaking` preset's pill mouth, its `open`
+set by the motion's `lipsync` option from `SetOutputLevel` (read from the audio service on every
+33 ms animation tick, rounded to 1/26: 2 px of mouth height). Neutral and happy talk with the idle
+eyes; every other state keeps its eyes, brows and overlay, except thinking's dots; error doesn't
+talk. Starting or stopping talking is a change of state, so it blends (180 ms in, 150 ms back out;
+300 ms around sad). The numbers are `kLip*` in `bmo_motion.h`. Not yet tuned on the board: the
+starting values above stand (#57 is waiting on that).
+
 ## Subtitles and status
 
 - The subtitle band shows the user's transcript (in `INK` at 70 % opacity) until the reply starts,
@@ -284,6 +293,8 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
     sheet), and upgrading shows thinking. At start-up (`SetupUI`) the eyes stay shut for 300 ms, open
     over 400 ms and blink once. Wi-Fi setup and the activation code keep the idle face until the
     subtitle band (#58) can show their text.
+  - Talking (#57) redraws on most frames while there's speech (66 % for neutral, 80 % with
+    thinking's dart, in the preview), and is still between sentences.
   - Thinking (#53) blinks, darts and waves its dots, so it redraws every frame (30 fps of full
     480 × 480 frames). The `render:` log during a long Copilot turn shows whether that fits.
   - Listening (#52): the audio service stores the RMS of each processed mic frame in an atomic,

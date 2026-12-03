@@ -41,6 +41,19 @@ curl -s -X POST http://localhost:8000/bmo/ota/ \
   -H 'Content-Type: application/json' -d '{"application":{"version":"2.6.0"}}'
 ```
 
+### WebSocket messages
+
+`src/protocol.ts` defines zod schemas for every JSON message on the device WebSocket, taken from the
+firmware source:
+
+- Device to bridge: `hello`, `listen`, `abort` and `mcp`.
+- Bridge to device: `hello`, `stt`, `llm`, `tts`, `mcp`, `alert`, `system` and `custom`.
+
+Incoming frames go through `readDeviceMessage`. Unknown message types are logged at info and
+ignored. Malformed or invalid frames are logged at warn and dropped. Neither closes the connection.
+Outgoing frames go through `serializeServerMessage`, which throws if a message wouldn't be valid for
+the device.
+
 ## Requirements
 
 Node.js `>=22.12` (pinned via [mise](../docs/dev-setup.md)). Prefix commands with `mise exec --` if mise

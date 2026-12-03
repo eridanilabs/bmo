@@ -40,6 +40,8 @@ const envSchema = z.object({
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   STT_TIMEOUT_MS: ms(15_000),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
+  TTS_VOICE: z.preprocess(emptyToUndefined, z.string().optional()),
+  TTS_TIMEOUT_MS: ms(15_000),
   VAD_MIN_DB: z.preprocess(
     emptyToUndefined,
     z.coerce.number().min(-100).max(0).default(DEFAULT_VAD_CONFIG.minLevelDb),
@@ -85,6 +87,10 @@ export interface Config {
   sttTimeoutMs: number;
   /** Text-to-speech server base URL. */
   ttsUrl: string;
+  /** Piper voice to request. Unset: the server's default voice. */
+  ttsVoice: string | undefined;
+  /** Per-sentence text-to-speech timeout. */
+  ttsTimeoutMs: number;
   /** Server-side end-of-speech detection (auto/realtime listen modes). */
   endpointer: EndpointerConfig;
   /** Play each utterance straight back to the device instead of answering (audio path test). */
@@ -131,6 +137,8 @@ export function loadConfig(
     sttUrl: e.STT_URL,
     sttTimeoutMs: e.STT_TIMEOUT_MS,
     ttsUrl: e.TTS_URL,
+    ttsVoice: e.TTS_VOICE,
+    ttsTimeoutMs: e.TTS_TIMEOUT_MS,
     endpointer: {
       minLevelDb: e.VAD_MIN_DB,
       marginDb: e.VAD_MARGIN_DB,

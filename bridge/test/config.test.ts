@@ -15,6 +15,8 @@ describe("loadConfig", () => {
       sttUrl: "http://127.0.0.1:8080",
       sttTimeoutMs: 15000,
       ttsUrl: "http://127.0.0.1:5000",
+      ttsVoice: undefined,
+      ttsTimeoutMs: 15000,
       endpointer: {
         minLevelDb: -55,
         marginDb: 12,
@@ -50,6 +52,8 @@ describe("loadConfig", () => {
         COPILOT_WORKDIR: "projects/demo",
         RECORD_DIR: "recordings",
         LOOPBACK: "1",
+        TTS_VOICE: "en_US-ljspeech-medium",
+        TTS_TIMEOUT_MS: "5000",
         VAD_MIN_DB: "-60",
         VAD_SILENCE_MS: "900",
         LOG_LEVEL: "debug",
@@ -64,6 +68,8 @@ describe("loadConfig", () => {
       copilotWorkdir: "/srv/bmo/projects/demo",
       recordDir: "/srv/bmo/recordings",
       loopback: true,
+      ttsVoice: "en_US-ljspeech-medium",
+      ttsTimeoutMs: 5000,
       endpointer: { minLevelDb: -60, silenceMs: 900, startMs: 180 },
       logLevel: "debug",
     });

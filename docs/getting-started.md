@@ -158,7 +158,7 @@ Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
 - BMO shows its **thinking** face while Copilot works (eyes darting, dots under the mouth), with
   what it's doing at the top ("Running command").
 - BMO speaks the reply, sentence by sentence, starting about 2.5 s after you stop talking
-  ([latency.md](latency.md)).
+  ([latency.md](latency.md)). Its mouth opens and closes with the sound.
 - If Copilot wants to run a command or change a file, BMO asks, with a raised eyebrow, a "?" and
   "Yes or no?" at the top. Answer "yes" or "no".
 - If something fails (speech-to-text, Copilot, the server), BMO looks sad or shows X eyes, with a

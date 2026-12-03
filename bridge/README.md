@@ -67,6 +67,19 @@ ignored. Malformed or invalid frames are logged at warn and dropped. Neither clo
 Outgoing frames go through `serializeServerMessage`, which throws if a message wouldn't be valid for
 the device.
 
+### Device sessions
+
+After the handshake, each connection gets a `DeviceSession` (`src/session.ts`). It:
+
+- routes `listen`, `abort` and `mcp` messages to handlers;
+- buffers uplink Opus frames between `listen start` and the end of the utterance (at most 60 s);
+- passes each frame to an `onAudioFrame` hook for streaming consumers such as VAD.
+
+The device only sends `listen stop` in manual (push-to-talk) mode. In `auto` and `realtime` modes the
+bridge ends the utterance itself by calling `endUtterance()` (see
+[listen modes](../docs/protocol-mapping.md#listen-modes)). Audio received while not listening is
+dropped. Until the turn pipeline lands (#31), sessions only log what they receive.
+
 ## Requirements
 
 Node.js `>=22.12` (pinned via [mise](../docs/dev-setup.md)). Prefix commands with `mise exec --` if mise

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { ConfigError, describeConfig, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { createBridgeServer } from "./server.js";
+import { DeviceSession } from "./session.js";
 import { VERSION } from "./version.js";
 
 const envFile = process.env.ENV_FILE ?? ".env";
@@ -24,7 +25,12 @@ if (!config.deviceToken) {
   logger.warn("DEVICE_TOKEN is not set: any device on the network can connect");
 }
 
-const bridge = createBridgeServer(config, logger);
+// Until the turn pipeline exists (#31) sessions only log what the device sends.
+const bridge = createBridgeServer(config, logger, {
+  onDevice: (conn) => {
+    new DeviceSession(conn, {});
+  },
+});
 const addr = await bridge.listen();
 logger.info({ address: addr.address, port: addr.port }, "listening");
 

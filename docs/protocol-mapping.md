@@ -33,6 +33,19 @@ ESP32 (xiaozhi fork + BMO face)  ⇄ WebSocket (Opus audio + JSON) ⇄  Node bri
 
 Binary frames carry Opus audio in both directions; text frames carry JSON.
 
+### Listen modes
+
+`listen start` carries a `mode` that decides who ends the user's turn (`Application::GetDefaultListeningMode`):
+
+| Mode | When the device uses it | Who ends the utterance |
+|---|---|---|
+| `manual` | Push-to-talk (`HandleStartListeningEvent`) | Device sends `listen stop` on release |
+| `auto` | Wake word or tap, firmware built without AEC | Bridge (server-side VAD, #85). The device never sends `stop` |
+| `realtime` | Wake word or tap, device-side AEC on (our BMO build: `CONFIG_USE_DEVICE_AEC=y`) | Bridge (VAD, #85). The device keeps streaming the mic even while TTS plays, which allows barge-in |
+
+`bridge/src/session.ts` (`DeviceSession`, #22) buffers uplink Opus per utterance. It hands the buffer
+to the pipeline on `listen stop` or when the bridge calls `endUtterance()`.
+
 ## Event mapping
 
 | Trigger | Bridge action | BMO face |

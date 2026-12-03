@@ -35,6 +35,7 @@ all run on the host.
 - [firmware/README.md](firmware/README.md): the xiaozhi-esp32 fork submodule and how to sync it with upstream.
 - [bridge/README.md](bridge/README.md): the host bridge service (Node/TypeScript), its scripts and configuration.
 - [docs/audio.md](docs/audio.md): audio formats on the wire and the Opus library decision.
+- [docs/speech.md](docs/speech.md): the local speech-to-text and text-to-speech services, setup and latency.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),
@@ -64,5 +65,8 @@ Clone with submodules: `git clone --recurse-submodules https://github.com/eridan
   copyright notice are kept in the fork. See [firmware/README.md](firmware/README.md).
 - **libopus** (BSD-3-Clause, Xiph.Org Foundation and contributors) is used by the bridge through the
   [`@evan/opus`](https://github.com/evanwashere/opus) npm package (MIT). See [docs/audio.md](docs/audio.md#licensing).
+- **whisper.cpp** (MIT, The ggml authors), the **Whisper** models (MIT, OpenAI) and **Silero VAD** (MIT)
+  are downloaded by `scripts/setup-whisper.sh` for local speech-to-text and aren't redistributed here.
+  See [docs/speech.md](docs/speech.md#licensing).
 - **GitHub Copilot**, **Waveshare**, and **Espressif/ESP32** are trademarks of their respective owners
   and are referenced only to describe compatibility.

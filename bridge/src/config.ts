@@ -11,6 +11,7 @@ import {
   type PermissionPolicyConfig,
 } from "./copilot/permission-policy.js";
 import { DEFAULT_BARGE_IN, type EndpointerConfig } from "./endpointer.js";
+import { DEFAULT_CONFIRM_TIMEOUT_MS } from "./turn.js";
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 
@@ -110,6 +111,7 @@ const envSchema = z.object({
     z.coerce.number().min(0).max(60).default(DEFAULT_BARGE_IN.marginDb),
   ),
   BARGE_IN_START_MS: ms(DEFAULT_BARGE_IN.startMs),
+  CONFIRM_TIMEOUT_MS: ms(DEFAULT_CONFIRM_TIMEOUT_MS),
   LOOPBACK: flag(),
   RECORD_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default("info")),
@@ -153,6 +155,8 @@ export interface Config {
   ttsTimeoutMs: number;
   /** Server-side end-of-speech detection (auto/realtime listen modes). */
   endpointer: EndpointerConfig;
+  /** How long BMO waits for a yes or no after asking (e.g. to run a command) before taking a no. */
+  confirmTimeoutMs: number;
   /** Play each utterance straight back to the device instead of answering (audio path test). */
   loopback: boolean;
   /** Absolute directory to save each session's audio to as WAV (debugging). Unset: off. */
@@ -229,6 +233,7 @@ export function loadConfig(
         startMs: e.BARGE_IN_START_MS,
       },
     },
+    confirmTimeoutMs: e.CONFIRM_TIMEOUT_MS,
     loopback: e.LOOPBACK,
     recordDir: e.RECORD_DIR === undefined ? undefined : path.resolve(cwd, e.RECORD_DIR),
     logLevel: e.LOG_LEVEL,

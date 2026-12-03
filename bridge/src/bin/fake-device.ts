@@ -9,10 +9,13 @@ import { FRAME_DURATION_MS, UPLINK_SAMPLE_RATE, frameSamples } from "../audio/op
 import { resampleLinear } from "../audio/resample.js";
 import { pcmToWav, wavToPcm } from "../audio/wav.js";
 import { FAKE_DEVICE_ID, FakeDevice, requestOta } from "../fake-device.js";
+import { CONFIRM_STATUS } from "../turn.js";
 
 const USAGE = `Usage: npm run fake-device -- --wav <file> [options]
 
   --wav <file>        Speech to send (any 16-bit PCM WAV; converted to 16 kHz mono)
+  --answer <file>     Speech to answer BMO's next yes-or-no question with (repeatable, in order).
+                      Without one left, the question is left to time out
   --out <file>        Where to save the reply audio (default: reply.wav)
   --bridge <url>      Bridge base URL (default: http://127.0.0.1:8000)
   --mode <mode>       manual | auto | realtime (default: manual)
@@ -45,6 +48,7 @@ function parse() {
     ({ values } = parseArgs({
       options: {
         wav: { type: "string" },
+        answer: { type: "string", multiple: true, default: [] },
         out: { type: "string", default: "reply.wav" },
         bridge: { type: "string", default: "http://127.0.0.1:8000" },
         mode: { type: "string", default: "manual" },
@@ -72,6 +76,7 @@ function parse() {
   };
   return {
     wav: path.resolve(cwd, values.wav),
+    answers: values.answer.map((f) => path.resolve(cwd, f)),
     out: path.resolve(cwd, values.out),
     bridge: values.bridge,
     mode: values.mode as Mode,
@@ -102,6 +107,7 @@ async function main() {
   const args = parse();
   const speech = await loadSpeech(args.wav);
   log(`loaded ${args.wav} (${(speech.length / UPLINK_SAMPLE_RATE).toFixed(2)} s)`);
+  const answers = await Promise.all(args.answers.map(loadSpeech));
 
   const identity = {
     deviceId: args.deviceId,
@@ -121,23 +127,45 @@ async function main() {
     void device.close().then(() => process.exit(130));
   });
 
+  const pace = args.fast ? { paceMs: 0 } : {};
+  const say = async (pcm: Int16Array) => {
+    device.listenStart(args.mode);
+    const sent = await device.streamPcm(pcm, pace);
+    if (args.mode === "manual") {
+      device.listenStop();
+    } else {
+      // The real board keeps streaming the mic; give server-side end-of-speech detection silence.
+      const tailFrames = Math.ceil(args.tailMs / FRAME_DURATION_MS);
+      await device.streamPcm(new Int16Array(tailFrames * frameSamples(UPLINK_SAMPLE_RATE)), pace);
+    }
+    return sent;
+  };
+
+  // A question is a `tts stop` followed by the "Yes or no?" face, so the reply is only over once a
+  // `tts stop` isn't followed by one.
+  let settle: NodeJS.Timeout | undefined;
   const replied = new Promise<void>((resolve) => {
     device.onMessage((m) => {
       process.stdout.write(`${JSON.stringify(m)}\n`);
-      if (m.type === "tts" && m.state === "stop") resolve();
+      if (m.type === "tts" && m.state === "stop") {
+        clearTimeout(settle);
+        settle = setTimeout(resolve, 500);
+      } else if (m.type === "llm" && m.status === CONFIRM_STATUS) {
+        clearTimeout(settle);
+        const answer = answers.shift();
+        if (!answer) {
+          log("BMO asked a question and there's no --answer left; waiting for it to give up");
+          return;
+        }
+        log("answering BMO's question");
+        say(answer).catch((err: unknown) => {
+          log(`answer failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
     });
   });
 
-  device.listenStart(args.mode);
-  const pace = args.fast ? { paceMs: 0 } : {};
-  const frames = await device.streamPcm(speech, pace);
-  if (args.mode === "manual") {
-    device.listenStop();
-  } else {
-    // The real board keeps streaming the mic; give server-side end-of-speech detection silence.
-    const tailFrames = Math.ceil(args.tailMs / FRAME_DURATION_MS);
-    await device.streamPcm(new Int16Array(tailFrames * frameSamples(UPLINK_SAMPLE_RATE)), pace);
-  }
+  const frames = await say(speech);
   log(
     `sent ${String(frames)} frames, waiting up to ${String(args.timeoutMs / 1000)} s for a reply`,
   );
@@ -153,6 +181,7 @@ async function main() {
     }),
   ]);
   clearTimeout(timer);
+  clearTimeout(settle);
   if (outcome === "closed") log("bridge closed the connection");
   if (outcome === "timeout") log("no reply (tts stop) before the timeout");
 

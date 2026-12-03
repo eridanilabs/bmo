@@ -1,10 +1,11 @@
 import { OpusDecoder, type OpusSampleRate } from "./audio/opus.js";
-import type { Brain } from "./brain.js";
+import type { Brain, ConfirmAnswer } from "./brain.js";
 import type { Endpointer } from "./endpointer.js";
 import type { PlaybackOptions } from "./playback.js";
 import type { Emotion, ServerMessage } from "./protocol.js";
 import { SpeechQueue } from "./speech-queue.js";
 import { SentenceChunker } from "./speech/chunker.js";
+import { parseYesNo } from "./speech/yes-no.js";
 import type { SpeechToText } from "./speech/stt.js";
 import type { TextToSpeech } from "./speech/tts.js";
 import type { DeviceSession, SessionHandlers, Utterance } from "./session.js";
@@ -20,7 +21,25 @@ export interface TurnPipelineOptions {
    */
   endpointer?: Endpointer;
   playback?: Omit<PlaybackOptions, "text" | "signal" | "onSentence">;
+  /**
+   * How long to wait for the answer to a question (e.g. "Can I run npm test?") after asking it,
+   * before taking it as a no. Restarted while the user is talking or holds to talk. Default
+   * `DEFAULT_CONFIRM_TIMEOUT_MS`.
+   */
+  confirmTimeoutMs?: number;
 }
+
+/** The caption shown while BMO waits for a yes or no. */
+export const CONFIRM_STATUS = "Yes or no?";
+export const DEFAULT_CONFIRM_TIMEOUT_MS = 10_000;
+
+/** What BMO says after the user answers a question, before the brain carries on. */
+export const ACKNOWLEDGEMENTS: Record<Exclude<ConfirmAnswer, "cancelled">, string> = {
+  yes: "Okay.",
+  no: "Okay, I won't.",
+  unclear: "I didn't catch a yes, so I won't.",
+  timeout: "I didn't hear an answer, so I won't.",
+};
 
 type Alert = Omit<Extract<ServerMessage, { type: "alert" }>, "type" | "session_id">;
 
@@ -51,12 +70,22 @@ class StageError extends Error {
  * - The device's `abort`, the user talking over the reply (barge-in, see `Endpointer`), a new
  *   `listen start` mid-turn, or the session closing cancel STT, the brain and playback. Playback
  *   that had started ends with `tts stop`, which puts the device back to listening.
+ * - A question from the brain (Copilot asking permission) is spoken after what came before it, then
+ *   `tts stop` opens the mic (auto/realtime; in manual mode the user holds to talk) and the face
+ *   turns `confused` with the caption "Yes or no?". The next utterance is the answer, not a new
+ *   turn. Silence for `confirmTimeoutMs` counts as no. BMO acknowledges the answer and the reply
+ *   carries on.
  * - Failures show an alert on the device and end the turn.
  */
 export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
   const { endpointer } = options;
+  const confirmTimeoutMs = options.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS;
   let machine: TurnStateMachine | undefined;
   let turn: { controller: AbortController; queue?: SpeechQueue } | undefined;
+  /** Set while confirming: takes the user's answer instead of starting a turn. */
+  let answerWith: ((utterance: Utterance) => void) | undefined;
+  /** Set while confirming: restarts the answer timeout. */
+  let stillAnswering: (() => void) | undefined;
 
   const cancelTurn = () => {
     turn?.controller.abort();
@@ -95,6 +124,8 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
         const m = machineFor(session);
         if (m.busy) m.dispatch({ type: "abort" });
       });
+    } else if (t.to === "confirming") {
+      endpointer?.resume();
     } else if (BUSY_STATES.has(t.to)) {
       endpointer?.pause();
     } else {
@@ -137,23 +168,55 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       session.send({ type: "stt", text });
       m.dispatch({ type: "transcript", text });
 
-      const queue = new SpeechQueue(session, {
-        tts: options.tts,
-        logger: session.logger,
-        ...(options.playback ? { playback: options.playback } : {}),
-        onSentence: (sentence, index) => {
-          session.logger.info({ index, text: sentence }, "turn: speaking");
-          if (!live()) return;
-          if (index === 0) m.dispatch({ type: "reply_start" });
-          if (face === "thinking" && !working) showFace(session, "happy");
-        },
-        // Don't wait for the brain to finish before telling the user.
-        onError: (err) => {
-          fail(new StageError("tts", err));
-        },
-      });
-      current.queue = queue;
+      /** Sentences spoken before the current queue's (an earlier part of the reply). */
+      let spoken = 0;
+      // A queue per part of the reply: a question ends one with `tts stop`, to hear the answer.
+      const newQueue = () => {
+        const offset = spoken;
+        const q = new SpeechQueue(session, {
+          tts: options.tts,
+          logger: session.logger,
+          ...(options.playback ? { playback: options.playback } : {}),
+          onSentence: (sentence, index) => {
+            session.logger.info({ index: offset + index, text: sentence }, "turn: speaking");
+            if (!live()) return;
+            if (index === 0) m.dispatch({ type: "reply_start" });
+            if (face === "thinking" && !working) showFace(session, "happy");
+          },
+          // Don't wait for the brain to finish before telling the user.
+          onError: (err) => {
+            fail(new StageError("tts", err));
+          },
+        });
+        current.queue = q;
+        return q;
+      };
+      let queue = newQueue();
       const chunker = new SentenceChunker();
+
+      /** Asks the user a yes/no question; the brain waits for the answer. */
+      const confirm = async (question: string): Promise<ConfirmAnswer> => {
+        for (const sentence of chunker.push("\n")) queue.push(sentence);
+        queue.push(question);
+        let result;
+        try {
+          result = await queue.end();
+        } catch (err) {
+          throw new StageError("tts", err);
+        }
+        spoken += queue.length;
+        if (result !== "done" || !live()) return "cancelled";
+        m.dispatch({ type: "confirm" });
+        showFace(session, "confused", CONFIRM_STATUS);
+        const answer = await listenForAnswer(session, signal);
+        session.logger.info({ question, answer }, "turn: answered");
+        if (!live()) return "cancelled";
+        m.dispatch({ type: "answered" });
+        queue = newQueue();
+        if (answer !== "cancelled") queue.push(ACKNOWLEDGEMENTS[answer]);
+        return answer;
+      };
+
       const started = performance.now();
       let firstDeltaMs: number | undefined;
       try {
@@ -162,6 +225,15 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
           deviceId: session.deviceId,
         })) {
           if (!live()) break;
+          if (typeof output !== "string" && "question" in output) {
+            let answer: ConfirmAnswer = "cancelled";
+            try {
+              answer = await confirm(output.question);
+            } finally {
+              output.answer(answer);
+            }
+            continue;
+          }
           if (typeof output !== "string") {
             session.logger.info({ status: output.status }, "turn: working");
             working = true;
@@ -177,13 +249,13 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       } catch (err) {
         if (!live()) return;
         queue.flush();
-        throw new StageError("brain", err);
+        throw err instanceof StageError ? err : new StageError("brain", err);
       }
       if (!live()) return;
       for (const sentence of chunker.flush()) queue.push(sentence);
       session.logger.info(
         {
-          sentences: queue.length,
+          sentences: spoken + queue.length,
           firstDeltaMs: firstDeltaMs === undefined ? undefined : Math.round(firstDeltaMs),
           replyMs: Math.round(performance.now() - started),
         },
@@ -203,6 +275,58 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       if (turn === current) turn = undefined;
     }
   };
+
+  /**
+   * Waits for the user's answer to a question: the next utterance, transcribed and read as yes or
+   * no. `timeout` if they don't start answering within `confirmTimeoutMs`.
+   */
+  const listenForAnswer = (session: DeviceSession, signal: AbortSignal) =>
+    new Promise<ConfirmAnswer>((resolve) => {
+      let timer: NodeJS.Timeout | undefined;
+      const done = (answer: ConfirmAnswer) => {
+        clearTimeout(timer);
+        if (answerWith === take) answerWith = undefined;
+        if (stillAnswering === arm) stillAnswering = undefined;
+        signal.removeEventListener("abort", cancel);
+        resolve(answer);
+      };
+      const cancel = () => {
+        done("cancelled");
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (endpointer?.inSpeech) arm();
+          else done("timeout");
+        }, confirmTimeoutMs);
+      };
+      const take = (utterance: Utterance) => {
+        clearTimeout(timer);
+        answerWith = undefined;
+        stillAnswering = undefined;
+        endpointer?.pause();
+        transcribe(session, utterance, signal).then(
+          (text) => {
+            if (signal.aborted) return;
+            if (text) session.send({ type: "stt", text });
+            done(parseYesNo(text));
+          },
+          (err: unknown) => {
+            if (signal.aborted) return;
+            session.logger.warn({ err }, "turn: couldn't transcribe the answer");
+            done("unclear");
+          },
+        );
+      };
+      if (signal.aborted) {
+        resolve("cancelled");
+        return;
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+      answerWith = take;
+      stillAnswering = arm;
+      arm();
+    });
 
   const transcribe = async (
     session: DeviceSession,
@@ -228,12 +352,19 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
   return {
     onListenStart: (session, mode) => {
       endpointer?.onListenStart(session, mode);
+      stillAnswering?.();
       machineFor(session).dispatch({ type: "listen_start", mode });
     },
     onAudioFrame: (session, frame) => {
       endpointer?.onAudioFrame(session, frame);
     },
-    onUtterance: (session, utterance) => runTurn(session, utterance),
+    onUtterance: (session, utterance) => {
+      if (answerWith) {
+        answerWith(utterance);
+        return;
+      }
+      return runTurn(session, utterance);
+    },
     onAbort: (session) => {
       const m = machineFor(session);
       if (m.busy) m.dispatch({ type: "abort" });

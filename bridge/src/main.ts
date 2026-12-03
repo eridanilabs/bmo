@@ -4,7 +4,7 @@ import { Endpointer } from "./endpointer.js";
 import { createLogger } from "./logger.js";
 import { loopbackHandlers } from "./loopback.js";
 import { SessionRecorder } from "./recorder.js";
-import { EchoBrain, type Brain } from "./brain.js";
+import { EchoBrain, type Brain, type ConfirmAnswer } from "./brain.js";
 import { CopilotBrain } from "./copilot/brain.js";
 import { CopilotAuthError, startCopilotClient } from "./copilot/client.js";
 import { PermissionPolicy } from "./copilot/permission-policy.js";
@@ -67,14 +67,25 @@ if (config.brain === "copilot" && !config.loopback) {
       workingDirectory: config.copilotWorkdir,
       streaming: true,
       systemMessage: { content: loadVoicePrompt() },
-      onPermissionRequest: permissionHandler(new PermissionPolicy(config.permissions), logger),
+      onPermissionRequest: permissionHandler(
+        new PermissionPolicy(config.permissions),
+        logger,
+        // Asks by voice through the brain (created below, before any session exists).
+        (sessionId: string, question: string): Promise<ConfirmAnswer> =>
+          copilotBrain.ask(sessionId, question),
+      ),
       // Not needed yet, and it adds 1.5–2 s to a session's first reply.
       disabledMcpServers: ["github-mcp-server"],
       ...(config.copilotModel ? { model: config.copilotModel } : {}),
     },
     logger,
   });
-  brain = new CopilotBrain({ sessions, logger, healthCheck: () => client.ping() });
+  const copilotBrain: CopilotBrain = new CopilotBrain({
+    sessions,
+    logger,
+    healthCheck: () => client.ping(),
+  });
+  brain = copilotBrain;
   copilot = {
     stop: async () => {
       await sessions.close();
@@ -124,7 +135,13 @@ const bridge = createBridgeServer(config, logger, {
           onListenStart: endpointer.onListenStart,
           onAudioFrame: endpointer.onAudioFrame,
         }
-      : turnHandlers({ stt, tts, brain, endpointer });
+      : turnHandlers({
+          stt,
+          tts,
+          brain,
+          endpointer,
+          confirmTimeoutMs: config.confirmTimeoutMs,
+        });
     new DeviceSession(conn, handlers, tap ? { tap } : {});
   },
 });

@@ -83,7 +83,8 @@ dropped. Each utterance becomes a conversation turn (see [Conversation turns](#c
 ### Conversation turns
 
 `src/turn-state.ts` tracks each device's conversation state: `idle` → `listening` → `transcribing` →
-`thinking` → `speaking`, then back to `listening` (auto/realtime mode) or `idle` (manual mode), the
+`thinking` → `speaking` (with a detour through `confirming` while BMO waits for a yes or no, see
+[Permissions](#permissions)), then back to `listening` (auto/realtime mode) or `idle` (manual mode), the
 same place the firmware goes after `tts stop`. Errors and the device's `abort` end the turn the same
 way. Events that don't fit the current state, such as a late transcript from an aborted turn, are
 logged and ignored. `listen_start` is accepted in any state. Each utterance starts a new turn number
@@ -178,9 +179,25 @@ shell commands it can tell are read-only (e.g. `git status`, `ls`) without askin
 even though `shell` is in the ask list.
 
 `src/copilot/permissions.ts` turns the decision into the SDK's answer. Denied requests are rejected
-with feedback telling Copilot not to retry and to tell the user what it wanted to do. Until spoken
-confirmation lands (#44), requests that need a yes are declined the same way, with a note that
-BMO can't ask yet.
+with feedback telling Copilot not to retry and to tell the user what it wanted to do.
+
+Requests that need a yes are asked out loud (`questionFor`): "Can I run npm test? Say yes or no.",
+"Can I change app.ts?", "Can I open example.com?". Long or compound commands are described by
+Copilot's stated intention instead of read out. The turn pipeline:
+
+1. speaks whatever reply text came before the question, then the question, and ends playback with
+   `tts stop`, which opens the device's mic (auto/realtime mode; in manual mode, press to answer);
+2. shows the `confused` face with the caption "Yes or no?" (state `confirming`);
+3. transcribes the next utterance and reads it with `parseYesNo` (`src/speech/yes-no.ts`): "no",
+   "not", any "n't" ("I'd rather you didn't"), "wait", "cancel" and the like win over any yes, so "okay, but I wouldn't" is a no. "Yes",
+   "yeah", "sure", "go ahead", "do it" and the like are a yes. Anything else is unclear;
+4. says "Okay." and lets Copilot go ahead on a yes. A no ("Okay, I won't."), an unclear answer ("I
+   didn't catch a yes, so I won't.") or no answer within `CONFIRM_TIMEOUT_MS` ("I didn't hear an
+   answer, so I won't.") declines it. The timer restarts while you are still talking.
+
+A spoken yes or no is reported to the runtime as a human response
+(`createAttributedPermissionResult`), and a policy decision as the host's. An abort while BMO waits
+cancels the request along with the turn.
 
 ### End-of-speech detection
 
@@ -283,8 +300,17 @@ npm run fake-device -- --help                      # all options
 It performs the OTA check, connects with the token from the reply, sends `listen start`, streams the
 WAV as 60 ms Opus frames in real time (`--fast` to skip pacing), then sends `listen stop` (manual
 mode) or streams `--tail` ms of silence (`--mode auto|realtime`, for server-side end-of-speech
-detection). JSON messages from the bridge are printed to stdout, one per line. When `tts stop`
-arrives, or after `--timeout` seconds, any reply audio is saved to `reply.wav` (`--out`).
+detection). JSON messages from the bridge are printed to stdout, one per line. When the reply ends
+(a `tts stop` that isn't a question), or after `--timeout` seconds, any reply audio is saved to
+`reply.wav` (`--out`).
+
+When BMO asks a yes-or-no question (see [Permissions](#permissions)), the fake device answers with
+the next `--answer` WAV, the same way it sent the first one. With none left, it waits for BMO to give
+up:
+
+```sh
+npm run fake-device -- --wav make-a-file.wav --answer yes.wav
+```
 
 The fake device uses `Device-Id` `02:b0:00:00:00:01`. Add it to `ALLOWED_DEVICES` if that is set,
 or pass `--device-id`.
@@ -390,6 +416,7 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `BARGE_IN`             | `0`                             | `1`: the user talking over a reply stops it (realtime mode). See [Barge-in](../docs/audio.md#barge-in-41)                                                             |
 | `BARGE_IN_MARGIN_DB`   | `18`                            | dB above the noise floor that counts as talking over BMO                                                                                                              |
 | `BARGE_IN_START_MS`    | `400`                           | Time talking over BMO before the reply stops                                                                                                                          |
+| `CONFIRM_TIMEOUT_MS`   | `10000`                         | How long BMO waits for a yes or no to a permission question before declining                                                                                          |
 | `RECORD_DIR`           | unset                           | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                                                  |
 | `LOOPBACK`             | `0`                             | `1` plays each utterance back to the device (see [Playback and loopback](#playback-and-loopback))                                                                     |
 | `LOG_LEVEL`            | `info`                          | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                        |

@@ -182,7 +182,8 @@ Observed:
 - **#40 face:** map the events as in [Events](#events) above.
 - **#42 permissions:** implemented in #43 as a configurable policy (allow `read`, ask about
   `shell`/`write`/`url`, decline the rest, plus deny rules). See the bridge README's "Permissions"
-  section. `managedApprovalRequired` always needs a human. For #44, a spoken "yes" to a managed
-  request should be returned as an attributed result
-  (`createAttributedPermissionResult(result, {outcome, source, surface})`), so the runtime records it
-  as a human response.
+  section. `managedApprovalRequired` always needs a human.
+- **#44 spoken confirmation:** asks are spoken and answered by voice. Every result is returned
+  attributed (`createAttributedPermissionResult(result, {outcome, source, surface})`): a spoken
+  yes/no as `prompted_user`/`human_response`, policy decisions as `host_policy`, and timeouts or
+  unclear answers as `unattended_fallback`.

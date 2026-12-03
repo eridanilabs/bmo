@@ -30,6 +30,7 @@ describe("loadConfig", () => {
         prerollMs: 300,
         bargeIn: { enabled: false, marginDb: 18, startMs: 400 },
       },
+      confirmTimeoutMs: 10000,
       permissions: {
         allow: ["read"],
         ask: ["shell", "write", "url"],
@@ -74,6 +75,7 @@ describe("loadConfig", () => {
         PERMISSIONS_ASK: "",
         PERMISSIONS_DENY: "none",
         BARGE_IN_MARGIN_DB: "15",
+        CONFIRM_TIMEOUT_MS: "20000",
         LOG_LEVEL: "debug",
       },
       opts,
@@ -94,6 +96,7 @@ describe("loadConfig", () => {
         startMs: 180,
         bargeIn: { enabled: true, marginDb: 15, startMs: 400 },
       },
+      confirmTimeoutMs: 20000,
       permissions: { allow: ["read", "mcp"], ask: ["shell", "write", "url"], deny: [] },
       logLevel: "debug",
     });

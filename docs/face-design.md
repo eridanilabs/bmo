@@ -47,7 +47,7 @@ subtitles.
 | Brows           | Hidden unless a state needs them. Line 40 px, stroke 8, 48 px above the eye centre          |
 | Mouth           | Centre (240, 270). Neutral: smile arc 96 wide, sagitta 12, stroke 9, round caps              |
 | Overlay         | Thinking dots at y 332 (26 px apart, r 7); mic level bars at y 336; "?" and "z" at top right of the face (≈ 370, 90–140) |
-| Status chip     | Top centre, y 24–62, pill (radius 19), 20 px text, width fits the text (max 432)            |
+| Status chip     | Top centre from y 24, pill, one line, width fits the text (max 432, then "..."). On the board it uses the board's 30 px text font, so it's 40 px tall |
 | Subtitle band   | y 380–456, x 24–456, radius 18, up to two lines of 24 px text, centred                     |
 | Cheeks          | Ellipses 44 × 24 centred 97 px either side of centre, y 242                                |
 
@@ -75,6 +75,7 @@ animate between values. This is the model `mockups.py` uses.
 | `offset`               | (x, y) px                                         | Whole face: nod, bob                                              |
 | `cheeks`               | on/off                                            |                                                                   |
 | `overlay`              | none, `dots`, `level`, `question`, `zzz`, `tear`, `sparkle` | Animated decorations                                    |
+| `dots`                 | 0 … 2                                             | Which thinking dot is raised; between two, both partly (the wave) |
 
 Mouth shapes:
 
@@ -203,8 +204,13 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
   then the sentence being spoken. Up to two lines, word-wrapped, ellipsis on overflow (Piper speaks
   one sentence at a time, so it fits). Hidden in idle (#58).
 - The status chip shows the bridge's `status` (`{"type":"llm","emotion":"thinking","status":"Finding files"}`)
-  and alert status. It's hidden when the emotion changes without a status. The firmware ignores the
-  `status` field today; `BmoDisplay` needs the `llm` handler in `application.cc` to pass it on (#53).
+  and alert status. It's hidden when the emotion changes without a status.
+- How it's wired (#53): the fork's `llm` handler in `application.cc` passes `status` to
+  `Display::SetStatusChip` (a BMO addition, empty in the stock displays) right after
+  `SetEmotion`, holding the display lock so no frame shows the face without its caption.
+  `BmoDisplay::SetEmotion` clears the chip, so the firmware's own `neutral` (idle, listening)
+  clears it too. While the chip shows, the stock status text under it is hidden. "…" becomes
+  "..." because the board's font has no ellipsis.
 
 ## Rendering approach
 
@@ -247,6 +253,8 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
     unknown names) blink, glance and bob; sleepy does nothing; every other state only blinks, which
     shows only on oval and wide eyes. Changing state stops a glance or bob at once; the state
     transitions (#51) will ease that.
+  - Thinking (#53) blinks, darts and waves its dots, so it redraws every frame (30 fps of full
+    480 × 480 frames). The `render:` log during a long Copilot turn shows whether that fits.
 
 ## Firmware hooks needed
 

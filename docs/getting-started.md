@@ -155,7 +155,8 @@ Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
 
 - The status bar says "Listening". BMO decides you've finished after 0.8 s of silence and shows what
   it heard.
-- BMO shows its **thinking** face while Copilot works.
+- BMO shows its **thinking** face while Copilot works (eyes darting, dots under the mouth), with
+  what it's doing at the top ("Running command").
 - BMO speaks the reply, sentence by sentence, starting about 2.5 s after you stop talking
   ([latency.md](latency.md)).
 - If Copilot wants to run a command or change a file, BMO asks. Answer "yes" or "no".

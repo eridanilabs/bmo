@@ -60,7 +60,7 @@ instructions and safety sections stay. The model followed short voice instructio
 three-sentence limit in the system message, "tell me a two paragraph story" got three spoken
 sentences, and the reasoning said "I need to keep this to three short spoken sentences, no markdown,
 even though the user asked for two paragraphs." `mode: "customize"` can replace single sections such
-as `tone`, if needed (#38).
+as `tone`, if needed. The prompt we use and its evaluation are in [voice-prompt.md](voice-prompt.md).
 
 ## Events
 

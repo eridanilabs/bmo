@@ -232,6 +232,11 @@ conversation survives WebSocket reconnects and bridge restarts. The runtime comp
 conversations itself. `reset(deviceId)` deletes a broken session so the next turn starts fresh.
 `close()` disconnects all sessions on shutdown and keeps their history.
 
+Every session gets the voice instructions in [`prompts/voice.md`](prompts/voice.md) appended to
+Copilot's system message (`loadVoicePrompt()` in `src/copilot/voice-prompt.ts`): short spoken
+answers, nothing read out that only makes sense on screen, and a spoken preamble before tool work.
+See [docs/voice-prompt.md](../docs/voice-prompt.md).
+
 ### Copilot SDK spike
 
 `scripts/copilot-spike.ts` sends prompts to Copilot through `@github/copilot-sdk` and prints every

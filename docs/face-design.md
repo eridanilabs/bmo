@@ -324,7 +324,7 @@ starting values above stand (#57 is waiting on that).
 | Device state polled from the animation timer | #51 |
 | Playback level from the audio service | #56 |
 | Mic level for the listening bars (optional; falls back to a pulse) | #52 |
-| Tap to talk and tap to interrupt (the board's GT911 touch) | #59 |
+| Tap to talk and tap to interrupt (the board's GT911 touch): `BmoDisplay::OnTap`, on the touch input device's `LV_EVENT_SHORT_CLICKED`, calls `ToggleChatState` when idle, listening or speaking | #59 |
 
 ## Review checklist
 

@@ -151,7 +151,7 @@ ALLOWED_DEVICES=28:84:85:a2:4d:68
 
 ## 7. Talk to BMO
 
-Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
+Say **"Hi ESP"** (the wake word), tap the screen or press **BOOT**, then ask your question.
 
 - The status bar says "Listening", BMO's eyes go wide and the bars under its mouth follow your voice.
   BMO decides you've finished after 0.8 s of silence, then nods with a smile to show it heard you.
@@ -163,8 +163,8 @@ Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
   "Yes or no?" at the top. Answer "yes" or "no".
 - If something fails (speech-to-text, Copilot, the server), BMO looks sad or shows X eyes, with a
   red chip at the top and the reason as text.
-- Press **BOOT** or say "Hi ESP" while BMO is talking to stop it. Don't double-press **BOOT**: that
-  turns echo cancellation off.
+- Tap the screen, press **BOOT** or say "Hi ESP" while BMO is talking to stop it. A tap while it's
+  listening stops listening. Don't double-press **BOOT**: that turns echo cancellation off.
 
 The conversation carries on across questions. Each board has its own Copilot session, kept across
 bridge restarts.

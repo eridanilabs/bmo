@@ -5,6 +5,7 @@ import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
 import { EnergyVad } from "../src/audio/vad.js";
 import { wavToPcm } from "../src/audio/wav.js";
 import { EchoBrain, type Brain, type BrainContext } from "../src/brain.js";
+import { CopilotBrain } from "../src/copilot/brain.js";
 import { Endpointer } from "../src/endpointer.js";
 import { FakeDevice, type Received } from "../src/fake-device.js";
 import { createLogger } from "../src/logger.js";
@@ -13,6 +14,7 @@ import { DeviceSession } from "../src/session.js";
 import { WhisperServerStt, type SpeechToText, type TranscribeOptions } from "../src/speech/stt.js";
 import { PiperHttpTts, type Speech, type TextToSpeech } from "../src/speech/tts.js";
 import { turnHandlers, type TurnPipelineOptions } from "../src/turn.js";
+import { FakeCopilotSession } from "./copilot-fakes.js";
 import { power, sine, utterance } from "./signal.js";
 
 const stubStt = (
@@ -144,6 +146,61 @@ describe("turnHandlers", () => {
       "tts:sentence_start:I'll skip reading out the code.",
       "tts:stop",
     ]);
+    await device.close();
+  });
+
+  it("speaks Copilot's preamble while it works, then its answer", async () => {
+    const copilot = new FakeCopilotSession();
+    copilot.onSend = () => {
+      copilot.delta("Sure, let me run ");
+      copilot.delta("the tests.");
+      copilot.message("Sure, let me run the tests.");
+      copilot.emit("tool.execution_start", { toolName: "bash", arguments: {} });
+    };
+    const sessions = { get: () => Promise.resolve(copilot.session), drop: () => undefined };
+    const device = await start({
+      brain: new CopilotBrain({ sessions, logger: createLogger("silent") }),
+    });
+    await speak(device);
+    // The preamble plays while Copilot is still busy with its tool.
+    await device.waitFor(
+      (m) =>
+        m.type === "tts" &&
+        m.state === "sentence_start" &&
+        m.text === "Sure, let me run the tests.",
+    );
+    expect(device.messages.some(isTts("stop"))).toBe(false);
+    copilot.reply("All six ", "tests pass.");
+    await device.waitFor(isTts("stop"));
+    expect(device.messages.map(label)).toEqual([
+      "stt:hello BMO",
+      "llm:thinking",
+      "tts:start",
+      "tts:sentence_start:Sure, let me run the tests.",
+      "tts:sentence_start:All six tests pass.",
+      "tts:stop",
+    ]);
+    expect(copilot.sent).toEqual(["hello BMO"]);
+    expect(copilot.aborts).toBe(0);
+    await device.close();
+  });
+
+  it("aborts Copilot when the device aborts the turn", async () => {
+    const copilot = new FakeCopilotSession();
+    copilot.onSend = () => {
+      copilot.delta("Let me think about that.");
+      copilot.message("Let me think about that.");
+    };
+    const sessions = { get: () => Promise.resolve(copilot.session), drop: () => undefined };
+    const device = await start({
+      brain: new CopilotBrain({ sessions, logger: createLogger("silent") }),
+    });
+    await speak(device);
+    await device.waitFor(isTts("sentence_start"));
+    device.abort();
+    await device.waitFor(isTts("stop"));
+    await sleep(20);
+    expect(copilot.aborts).toBe(1);
     await device.close();
   });
 

@@ -58,6 +58,16 @@ export class CopilotSessions {
   }
 
   /**
+   * Forgets the device's session object without deleting its history, e.g. after the connection to
+   * it failed. The next `get()` resumes it, or creates a new one if that fails.
+   */
+  drop(deviceId: string): void {
+    const session = this.#sessions.get(deviceId);
+    this.#sessions.delete(deviceId);
+    void session?.then((s) => s.disconnect()).catch(() => undefined);
+  }
+
+  /**
    * Ends the device's conversation, so the next `get()` starts a fresh one. For when a session is
    * broken; deletes its history.
    */

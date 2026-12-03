@@ -14,6 +14,7 @@ describe("loadConfig", () => {
       copilotWorkdir: "/srv/bmo",
       copilotToken: undefined,
       copilotModel: undefined,
+      brain: "copilot",
       sttUrl: "http://127.0.0.1:8080",
       sttTimeoutMs: 15000,
       ttsUrl: "http://127.0.0.1:5000",

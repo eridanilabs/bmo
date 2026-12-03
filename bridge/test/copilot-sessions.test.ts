@@ -108,6 +108,19 @@ describe("CopilotSessions", () => {
     expect(host.resumeSession).toHaveBeenCalledTimes(2);
   });
 
+  it("drop forgets the session but keeps its history for the next get", async () => {
+    const host = fakeHost();
+    const sessions = new CopilotSessions({ host, sessionConfig, logger });
+    const first = await sessions.get(DEVICE);
+    sessions.drop(DEVICE);
+    const second = await sessions.get(DEVICE);
+    expect(second).not.toBe(first);
+    expect(first.disconnect).toHaveBeenCalled();
+    expect(host.deleteSession).not.toHaveBeenCalled();
+    expect(host.resumeSession).toHaveBeenLastCalledWith(ID, sessionConfig);
+    expect(host.createSession).toHaveBeenCalledTimes(1);
+  });
+
   it("close disconnects every session and refuses new ones", async () => {
     const sessions = new CopilotSessions({ host: fakeHost(), sessionConfig, logger });
     const a = await sessions.get(DEVICE);

@@ -36,6 +36,8 @@ all run on the host.
 - [bridge/README.md](bridge/README.md): the host bridge service (Node/TypeScript), its scripts and configuration.
 - [docs/audio.md](docs/audio.md): audio formats on the wire and the Opus library decision.
 - [docs/speech.md](docs/speech.md): the local speech-to-text and text-to-speech services, setup and latency.
+- [docs/voice-prompt.md](docs/voice-prompt.md): the voice instructions given to Copilot and how they
+  were evaluated.
 - [docs/copilot-sdk-notes.md](docs/copilot-sdk-notes.md): Copilot SDK setup, session events, latency, abort
   and permission behaviour, from the SDK spike.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.

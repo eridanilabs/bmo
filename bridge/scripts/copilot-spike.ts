@@ -18,6 +18,7 @@ import {
   type PermissionRequestResult,
   type SessionEvent,
 } from "@github/copilot-sdk";
+import { loadVoicePrompt } from "../src/copilot/voice-prompt.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -32,10 +33,6 @@ const { values, positionals } = parseArgs({
     verbose: { type: "boolean", default: false },
   },
 });
-
-const VOICE = `You are BMO, a voice assistant. Your replies are read aloud by a text-to-speech engine on a
-small device, so: answer in one to three short spoken sentences, no Markdown, no lists, no code
-blocks, no URLs. Say what you did or found, not how.`;
 
 // The logged-in user's credentials live in the OS keychain, which headless Linux usually lacks;
 // a token in the environment (e.g. GH_TOKEN=$(gh auth token)) works instead.
@@ -54,7 +51,7 @@ const t1 = performance.now();
 const session = await client.createSession({
   streaming: true,
   workingDirectory: values.cwd,
-  systemMessage: { content: VOICE },
+  systemMessage: { content: loadVoicePrompt() },
   ...(values.model ? { model: values.model } : {}),
   // The built-in GitHub MCP server loads on the first prompt and adds 1.5–2 s to it.
   ...(values["no-mcp"] ? { disabledMcpServers: ["github-mcp-server"] } : {}),
@@ -70,10 +67,12 @@ if (values.warm) {
 let sentAt = 0;
 let firstDelta: number | undefined;
 let deltas = 0;
+let reply = "";
 session.on((event: SessionEvent) => {
   const at = `+${String(Math.round(performance.now() - sentAt)).padStart(6)} ms`;
   if (event.type === "assistant.message_delta") {
     deltas++;
+    reply += event.data.deltaContent;
     if (firstDelta === undefined) {
       firstDelta = performance.now() - sentAt;
       console.log(`${at}  FIRST DELTA ${JSON.stringify(event.data.deltaContent)}`);
@@ -90,6 +89,7 @@ const prompts = positionals.length ? positionals : ["What is two plus two?"];
 for (const [i, prompt] of prompts.entries()) {
   firstDelta = undefined;
   deltas = 0;
+  reply = "";
   console.log(`\n>>> ${prompt}`);
   sentAt = performance.now();
   const idle = new Promise<string>((resolve) => {
@@ -119,6 +119,7 @@ for (const [i, prompt] of prompts.entries()) {
   console.log(
     `<<< ${outcome} after ${ms(sentAt)}; first delta ${firstDeltaText()}, ${String(deltas)} deltas`,
   );
+  console.log(`REPLY ${JSON.stringify(replyText())}`);
 }
 
 const t2 = performance.now();
@@ -134,7 +135,11 @@ function onPermission(request: PermissionRequest): PermissionRequestResult {
     : { kind: "approve-once" };
 }
 
-// A function so the linter doesn't assume the event handler never assigned it.
+// Functions so the linter doesn't assume the event handler never assigned these.
+function replyText() {
+  return reply;
+}
+
 function firstDeltaText() {
   return firstDelta === undefined ? "-" : `${String(Math.round(firstDelta))} ms`;
 }

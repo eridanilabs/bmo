@@ -370,6 +370,9 @@ npm run dev            # watch mode with pretty logs
 curl http://localhost:8000/healthz
 ```
 
+To run it (with the speech servers) as a background service, see
+[Run everything as services](../docs/dev-setup.md#run-everything-as-services).
+
 | Script                            | What it does                                                                                      |
 | --------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `npm run dev`                     | Run `src/main.ts` with tsx in watch mode, logs piped through pino-pretty                          |
@@ -385,7 +388,7 @@ curl http://localhost:8000/healthz
 ## Configuration
 
 Read from environment variables. On startup the bridge loads `.env` from the current directory if it
-exists (or the file named by `ENV_FILE`). Invalid values make it exit with status 1 and a message.
+exists (or the file named by `ENV_FILE`). Invalid values make it exit with status 78 (`EX_CONFIG`) and a message.
 
 | Variable               | Default                         | Meaning                                                                                                                                                               |
 | ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

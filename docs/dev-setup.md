@@ -72,6 +72,39 @@ scripts/setup-whisper.sh && scripts/whisper-server.sh   # speech-to-text, port 8
 scripts/setup-piper.sh && scripts/piper-server.sh       # text-to-speech, port 5000 (another terminal)
 ```
 
+### Run everything as services
+
+Once the bridge works by hand, `scripts/install-services.sh` sets up three systemd user services
+that start when you log in: `bmo-whisper`, `bmo-piper` and `bmo-bridge`. The script builds the
+bridge, installs the units in `~/.config/systemd/user/` and starts them. The units run from this
+checkout. Run the script again after pulling (to rebuild and restart the bridge) or after moving the
+checkout.
+
+```sh
+scripts/install-services.sh             # install, enable and start
+scripts/install-services.sh --linger    # also start at boot, before anyone logs in
+scripts/install-services.sh --print     # show the unit files only
+scripts/install-services.sh --uninstall # stop and remove them
+```
+
+- **Settings** come from `bridge/.env`, the same file `npm run dev` reads. A service can't see your
+  shell's environment or a keychain login, so put `COPILOT_GITHUB_TOKEN=…` there (and
+  `chmod 600 bridge/.env`). For a different Whisper model or Piper voice, add an override:
+  `systemctl --user edit bmo-whisper`, then `[Service]` and `Environment=WHISPER_MODEL=small.en`
+  (`PIPER_VOICE=…` for `bmo-piper`).
+- **Node** runs through `mise exec` when mise is installed, so the unit follows `mise.toml`.
+- **Restarts:** each service restarts 5 s after a crash. The bridge doesn't restart when it exits
+  with status 78, which means bad configuration or no Copilot sign-in. Fix `bridge/.env`, then
+  `systemctl --user restart bmo-bridge`.
+- **Status:** `systemctl --user status 'bmo-*'`.
+- **Logs** go to the journal:
+
+  ```sh
+  journalctl --user -u 'bmo-*' -f                                # all three, live
+  journalctl --user -u bmo-bridge -b                             # bridge, since boot
+  journalctl --user -u bmo-bridge -o cat -f | (cd bridge && npx pino-pretty)  # readable bridge logs
+  ```
+
 ## Firmware toolchain (ESP-IDF)
 
 The firmware ([firmware/README.md](../firmware/README.md)) is built with ESP-IDF. xiaozhi-esp32 requires

@@ -19,6 +19,9 @@ import { createBridgeServer } from "./server.js";
 import { DeviceSession } from "./session.js";
 import { VERSION } from "./version.js";
 
+/** Exit status for setup problems (sysexits EX_CONFIG); the systemd unit doesn't restart on it. */
+const EXIT_CONFIG = 78;
+
 const envFile = process.env.ENV_FILE ?? ".env";
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
@@ -28,7 +31,7 @@ try {
 } catch (err) {
   if (err instanceof ConfigError) {
     console.error(err.message);
-    process.exit(1);
+    process.exit(EXIT_CONFIG);
   }
   throw err;
 }
@@ -59,7 +62,7 @@ if (config.brain === "copilot" && !config.loopback) {
   } catch (err) {
     if (!(err instanceof CopilotAuthError)) throw err;
     logger.fatal(err.message);
-    process.exit(1);
+    process.exit(EXIT_CONFIG);
   }
   const sessions = new CopilotSessions({
     host: client,

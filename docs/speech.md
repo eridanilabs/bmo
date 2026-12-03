@@ -60,6 +60,15 @@ The input is a 16 kHz mono 16-bit WAV, which is exactly what the bridge decodes 
 uplink, so there's no resampling ([audio.md](audio.md)). The text has a leading space and a trailing
 newline; non-speech gives `{"text":""}`.
 
+### Bridge adapter
+
+`WhisperServerStt` (`bridge/src/speech/stt.ts`, #27) is the bridge's client; see
+[bridge/README.md](../bridge/README.md#speech-to-text). Measured end to end with the fake device
+(`npm run fake-device -- --wav test/fixtures/jfk-5s.wav`, so the audio goes through the device's Opus
+encoding), base.en took 0.63-0.66 s and returned "And so my fellow America, ask not.". The Opus round
+trip cost one word ending ("Americans"), a reminder that recognition quality also depends on the
+device's mic level (#77).
+
 ### Model choice and latency
 
 Measured with whisper.cpp 1.9.6 on an Intel i5-10500T (6 cores / 12 threads, AVX2, no GPU), 8

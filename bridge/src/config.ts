@@ -38,6 +38,7 @@ const envSchema = z.object({
   ),
   COPILOT_WORKDIR: z.preprocess(emptyToUndefined, z.string().optional()),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
+  STT_TIMEOUT_MS: ms(15_000),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
   VAD_MIN_DB: z.preprocess(
     emptyToUndefined,
@@ -80,6 +81,8 @@ export interface Config {
   copilotWorkdir: string;
   /** whisper.cpp server base URL. */
   sttUrl: string;
+  /** Per-utterance speech-to-text timeout. */
+  sttTimeoutMs: number;
   /** Text-to-speech server base URL. */
   ttsUrl: string;
   /** Server-side end-of-speech detection (auto/realtime listen modes). */
@@ -126,6 +129,7 @@ export function loadConfig(
     allowedDevices: e.ALLOWED_DEVICES,
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
     sttUrl: e.STT_URL,
+    sttTimeoutMs: e.STT_TIMEOUT_MS,
     ttsUrl: e.TTS_URL,
     endpointer: {
       minLevelDb: e.VAD_MIN_DB,

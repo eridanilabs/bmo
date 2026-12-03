@@ -4,6 +4,8 @@ import { Endpointer } from "./endpointer.js";
 import { createLogger } from "./logger.js";
 import { loopbackHandlers } from "./loopback.js";
 import { SessionRecorder } from "./recorder.js";
+import { WhisperServerStt } from "./speech/stt.js";
+import { transcribeHandlers } from "./transcribe.js";
 import { DOWNLINK_AUDIO } from "./device-socket.js";
 import { createBridgeServer } from "./server.js";
 import { DeviceSession } from "./session.js";
@@ -30,8 +32,18 @@ if (!config.deviceToken) {
   logger.warn("DEVICE_TOKEN is not set: any device on the network can connect");
 }
 
-// Until the turn pipeline exists (#31) sessions only end utterances and log them, or with
-// LOOPBACK=1 play them straight back.
+const stt = new WhisperServerStt({ url: config.sttUrl, timeoutMs: config.sttTimeoutMs });
+if (!config.loopback) {
+  await fetch(config.sttUrl, { signal: AbortSignal.timeout(2000) }).catch((err: unknown) => {
+    logger.warn(
+      { err, sttUrl: config.sttUrl },
+      "speech-to-text server not reachable (start it with scripts/whisper-server.sh)",
+    );
+  });
+}
+
+// Until the turn pipeline exists (#31) utterances are transcribed and shown on the device, or with
+// LOOPBACK=1 played straight back.
 const bridge = createBridgeServer(config, logger, {
   onDevice: (conn) => {
     const { recordDir } = config;
@@ -49,7 +61,7 @@ const bridge = createBridgeServer(config, logger, {
     new DeviceSession(
       conn,
       {
-        ...(config.loopback ? loopbackHandlers({ endpointer }) : {}),
+        ...(config.loopback ? loopbackHandlers({ endpointer }) : transcribeHandlers({ stt })),
         onListenStart: endpointer.onListenStart,
         onAudioFrame: endpointer.onAudioFrame,
       },

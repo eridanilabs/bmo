@@ -13,6 +13,7 @@ describe("loadConfig", () => {
       allowedDevices: undefined,
       copilotWorkdir: "/srv/bmo",
       sttUrl: "http://127.0.0.1:8080",
+      sttTimeoutMs: 15000,
       ttsUrl: "http://127.0.0.1:5000",
       endpointer: {
         minLevelDb: -55,

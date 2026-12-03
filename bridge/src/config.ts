@@ -37,6 +37,10 @@ const envSchema = z.object({
       .optional(),
   ),
   COPILOT_WORKDIR: z.preprocess(emptyToUndefined, z.string().optional()),
+  COPILOT_GITHUB_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  GH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  GITHUB_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+  COPILOT_MODEL: z.preprocess(emptyToUndefined, z.string().optional()),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   STT_TIMEOUT_MS: ms(15_000),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
@@ -81,6 +85,13 @@ export interface Config {
   allowedDevices: string[] | undefined;
   /** Absolute directory Copilot sessions run in. */
   copilotWorkdir: string;
+  /**
+   * GitHub token Copilot authenticates with: `COPILOT_GITHUB_TOKEN`, else `GH_TOKEN`, else
+   * `GITHUB_TOKEN`. Unset: the Copilot CLI's logged-in user (needs an OS keychain).
+   */
+  copilotToken: string | undefined;
+  /** Copilot model ID. Unset: Copilot's default. */
+  copilotModel: string | undefined;
   /** whisper.cpp server base URL. */
   sttUrl: string;
   /** Per-utterance speech-to-text timeout. */
@@ -134,6 +145,8 @@ export function loadConfig(
     deviceToken: e.DEVICE_TOKEN,
     allowedDevices: e.ALLOWED_DEVICES,
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
+    copilotToken: e.COPILOT_GITHUB_TOKEN ?? e.GH_TOKEN ?? e.GITHUB_TOKEN,
+    copilotModel: e.COPILOT_MODEL,
     sttUrl: e.STT_URL,
     sttTimeoutMs: e.STT_TIMEOUT_MS,
     ttsUrl: e.TTS_URL,
@@ -156,5 +169,9 @@ export function loadConfig(
 
 /** Config safe to log: secrets are masked. */
 export function describeConfig(config: Config): Record<string, unknown> {
-  return { ...config, deviceToken: config.deviceToken ? "***" : "(unset)" };
+  return {
+    ...config,
+    deviceToken: config.deviceToken ? "***" : "(unset)",
+    copilotToken: config.copilotToken ? "***" : "(unset)",
+  };
 }

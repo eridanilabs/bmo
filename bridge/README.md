@@ -124,6 +124,15 @@ Opus packets ready for `playOpus()`. `test/tts.test.ts` also runs against a real
 `TTS_TEST_URL` (default `http://127.0.0.1:5000`), and checks the round trip through whisper-server
 when that is up too.
 
+`src/speech/chunker.ts` turns streamed Markdown chat output into speakable sentences. Push each
+delta into a `SentenceChunker` and it returns the sentences that delta completed, so speech can start
+after the first sentence. It handles abbreviations ("e.g.", "Dr.", initials), decimals and ellipses.
+Headings, list items, table rows and paragraphs each end a sentence. Fenced code blocks become one
+short spoken line ("I'll skip reading out the code."), and run-on prose is split at a comma after
+200 characters. `normalizeForSpeech()` strips emphasis, backticks, HTML and emoji, keeps link text,
+reads bare URLs as "a link to <host>", shortens long paths to the file name and expands a few
+abbreviations.
+
 ### Audio
 
 `src/audio/` contains the Opus encoder and decoder (`@evan/opus`), a linear resampler and WAV helpers.

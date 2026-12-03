@@ -45,6 +45,43 @@ sessions (rules out `opusscript`).
 Both remaining packages are lightly maintained; `@evan/opus` was last published in 2024. The wrapper in
 `opus.ts` is small, so switching libraries only means changing that one file.
 
+## End-of-speech detection (#85)
+
+In `auto` and `realtime` listen modes, the device streams the mic without ever sending
+`listen stop`. BMO always uses `realtime` (see [listen modes](protocol-mapping.md#listen-modes)), so
+the bridge has to decide when the user has finished talking. `bridge/src/audio/vad.ts` is a small
+energy VAD over decoded 16 kHz frames (60 ms):
+
+- **Level:** each frame's RMS in dBFS.
+- **Noise floor:** the quietest frame of the last 3 s (minimum statistics). Speech has gaps between
+  syllables and words, so the floor tracks the background even while someone talks. The first
+  frame seeds it, capped at -50 dBFS, so speech at the moment listening starts still registers.
+- **Voiced:** level ≥ `VAD_MIN_DB` (-55) and ≥ floor + `VAD_MARGIN_DB` (12).
+- **Start:** 180 ms of consecutive voiced frames.
+- **End:** 800 ms of unvoiced frames (with 60 ms frames, the endpoint lands 0.8–0.86 s after the
+  user stops), or 30 s of speech.
+- **No speech:** reported once after 10 s with nothing said.
+
+`bridge/src/endpointer.ts` applies the VAD to a `DeviceSession`. Until speech starts, it keeps only
+the last 300 ms plus the onset in the utterance buffer. This keeps leading silence out of STT and
+stops realtime mode's endless stream from hitting the 60 s cap. It calls `endUtterance()` at the
+endpoint.
+
+Tests (`bridge/test/vad.test.ts`) use synthetic speech: a 140 Hz voice with harmonics, a 4 Hz
+syllable envelope and word gaps. It is mixed with noise from -75 to -40 dBFS and speech from -48
+to -22 dBFS, and run through real Opus frames from the fake device. They check:
+
+- endpointing within 1 s;
+- no end of speech during word gaps;
+- no false starts on silence or steady noise;
+- the realtime buffer stays bounded.
+
+**Known limitation:** a sudden, lasting rise in background noise (a fan switching on) looks like
+speech until it has been the floor for a whole window. That gives one false utterance of about
+3–4 s, which STT should return as empty text. If the board's mic level (#77) or real rooms make
+this unreliable, the next step is Silero VAD via onnxruntime-node behind the same `VadEvent`
+interface. Record real sessions with `RECORD_DIR` to tune the thresholds.
+
 ## Licensing
 
 libopus is BSD-3-Clause, Copyright 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin,

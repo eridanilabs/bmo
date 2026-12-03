@@ -80,6 +80,21 @@ bridge ends the utterance itself by calling `endUtterance()` (see
 [listen modes](../docs/protocol-mapping.md#listen-modes)). Audio received while not listening is
 dropped. Until the turn pipeline lands (#31), sessions only log what they receive.
 
+### End-of-speech detection
+
+`src/endpointer.ts` (`Endpointer`) ends utterances in `auto` and `realtime` modes. It decodes each
+uplink frame and runs an energy VAD (`src/audio/vad.ts`):
+
+- Speech starts after `VAD_START_MS` of voiced frames.
+- It ends after `VAD_SILENCE_MS` of silence, or at `VAD_MAX_SPEECH_MS`.
+- While waiting for speech, the session buffer is trimmed to the last `VAD_PREROLL_MS` (plus the
+  onset), so silence never reaches STT or fills the buffer.
+- After `VAD_NO_SPEECH_MS` with no speech, `onNoSpeech` fires.
+- `pause()` and `resume()` discard the uplink while a reply plays.
+
+Manual mode is left to the device's `listen stop`. See
+[docs/audio.md](../docs/audio.md#end-of-speech-detection-85) for the algorithm and tuning.
+
 ### Audio
 
 `src/audio/` contains the Opus encoder and decoder (`@evan/opus`), a linear resampler and WAV helpers.
@@ -146,17 +161,24 @@ curl http://localhost:8000/healthz
 Read from environment variables. On startup the bridge loads `.env` from the current directory if it
 exists (or the file named by `ENV_FILE`). Invalid values make it exit with status 1 and a message.
 
-| Variable          | Default                 | Meaning                                                                                                                                    |
-| ----------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PORT`            | `8000`                  | HTTP (OTA) and WebSocket port                                                                                                              |
-| `HOST`            | `0.0.0.0`               | Listen address                                                                                                                             |
-| `PUBLIC_HOST`     | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                                                                |
-| `DEVICE_TOKEN`    | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                            |
-| `ALLOWED_DEVICES` | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated |
-| `COPILOT_WORKDIR` | current directory       | Directory Copilot works in                                                                                                                 |
-| `STT_URL`         | `http://127.0.0.1:8080` | whisper.cpp server                                                                                                                         |
-| `TTS_URL`         | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
-| `RECORD_DIR`      | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                       |
-| `LOG_LEVEL`       | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                             |
+| Variable            | Default                 | Meaning                                                                                                                                    |
+| ------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`              | `8000`                  | HTTP (OTA) and WebSocket port                                                                                                              |
+| `HOST`              | `0.0.0.0`               | Listen address                                                                                                                             |
+| `PUBLIC_HOST`       | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                                                                |
+| `DEVICE_TOKEN`      | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                            |
+| `ALLOWED_DEVICES`   | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated |
+| `COPILOT_WORKDIR`   | current directory       | Directory Copilot works in                                                                                                                 |
+| `STT_URL`           | `http://127.0.0.1:8080` | whisper.cpp server                                                                                                                         |
+| `TTS_URL`           | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
+| `VAD_MIN_DB`        | `-55`                   | Frames quieter than this (dBFS) are never speech                                                                                           |
+| `VAD_MARGIN_DB`     | `12`                    | dB above the noise floor a frame must be to count as speech                                                                                |
+| `VAD_START_MS`      | `180`                   | Voiced time before speech counts as started                                                                                                |
+| `VAD_SILENCE_MS`    | `800`                   | Trailing silence that ends an utterance                                                                                                    |
+| `VAD_MAX_SPEECH_MS` | `30000`                 | Longest utterance                                                                                                                          |
+| `VAD_NO_SPEECH_MS`  | `10000`                 | Silence before "no speech" is reported                                                                                                     |
+| `VAD_PREROLL_MS`    | `300`                   | Audio kept from before speech started                                                                                                      |
+| `RECORD_DIR`        | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                       |
+| `LOG_LEVEL`         | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                             |
 
 The token is masked in logs.

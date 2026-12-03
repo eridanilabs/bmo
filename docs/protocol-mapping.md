@@ -46,6 +46,11 @@ Binary frames carry Opus audio in both directions; text frames carry JSON.
 `bridge/src/session.ts` (`DeviceSession`, #22) buffers uplink Opus per utterance. It hands the buffer
 to the pipeline on `listen stop` or when the bridge calls `endUtterance()`.
 
+The ESP32-S3-Touch-LCD-4B has no push-to-talk. Its only button (BOOT) calls `ToggleChatState`, which
+listens in the default mode, so in practice BMO always uses `realtime`. Every turn is therefore
+ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
+[audio.md](audio.md#end-of-speech-detection-85).
+
 ## Event mapping
 
 | Trigger | Bridge action | BMO face |

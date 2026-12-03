@@ -132,8 +132,8 @@ The request is JSON: `text`, plus optional `voice` (any voice in the data dir), 
 The bridge's client is `PiperHttpTts` (`bridge/src/speech/tts.ts`, #29; see
 [bridge/README.md](../bridge/README.md#text-to-speech)). It skips text with nothing to pronounce
 instead of triggering that 500, then resamples to the device's 24 kHz and encodes 60 ms Opus frames.
-It sends sentences one at a time (#30), so speech starts after the first sentence instead of the
-whole reply.
+Replies are split into sentences as they stream in (`SentenceChunker`, #30) and synthesized one at a
+time, so speech starts after the first sentence instead of the whole reply.
 
 ### Voice choice
 

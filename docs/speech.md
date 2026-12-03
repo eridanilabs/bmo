@@ -129,8 +129,11 @@ curl -X POST 127.0.0.1:5000/synthesize -H 'Content-Type: application/json' \
 The request is JSON: `text`, plus optional `voice` (any voice in the data dir), `length_scale`,
 `noise_scale` and `noise_w_scale`. The response is a whole 22.05 kHz mono 16-bit WAV, labeled
 `text/html` (a Flask quirk). Empty text returns HTTP 500. `GET /voices` lists the installed voices.
-The bridge resamples to the device's 24 kHz and encodes 60 ms Opus frames (#29). It sends sentences
-one at a time (#30), so speech starts after the first sentence instead of the whole reply.
+The bridge's client is `PiperHttpTts` (`bridge/src/speech/tts.ts`, #29; see
+[bridge/README.md](../bridge/README.md#text-to-speech)). It skips text with nothing to pronounce
+instead of triggering that 500, then resamples to the device's 24 kHz and encodes 60 ms Opus frames.
+It sends sentences one at a time (#30), so speech starts after the first sentence instead of the
+whole reply.
 
 ### Voice choice
 
@@ -145,7 +148,7 @@ public-domain or CC0 recordings:
 | `en_US-kathleen-low` | Kathleen dataset (CC0) | US English female, 16 kHz, lowest quality, fastest |
 
 Each voice's test sentence round-tripped through whisper `base.en` word for word. Nobody has judged
-the voices by ear yet; pick by listening on the device (#29, #45). A higher, more playful BMO voice
+the voices by ear yet; pick by listening on the device (#45) and set it with `TTS_VOICE`. A higher, more playful BMO voice
 (pitch shift and a faster `length_scale`) is left for the M4 face and personality work.
 
 ### Latency

@@ -112,6 +112,18 @@ warns at startup if `STT_URL` isn't reachable. `test/stt.test.ts` also runs agai
 whisper-server when one is listening on `STT_TEST_URL` (default `http://127.0.0.1:8080`), and skips
 those tests otherwise.
 
+### Text-to-speech
+
+`src/speech/tts.ts` defines a `TextToSpeech` interface and `PiperHttpTts`, a client for Piper's HTTP
+server (start it with `scripts/piper-server.sh`; see [docs/speech.md](../docs/speech.md)). It posts one
+sentence to `TTS_URL/synthesize` (with `TTS_VOICE` if set) and returns the WAV's PCM, 22.05 kHz for
+the bundled voices. Text with no letters or digits returns empty audio without a request, because
+Piper fails on it. Failures and timeouts (`TTS_TIMEOUT_MS`) throw `TtsError`; the caller's abort
+signal cancels the request. `speechToOpus()` / `synthesizeOpus()` resample to 24 kHz and encode 60 ms
+Opus packets ready for `playOpus()`. `test/tts.test.ts` also runs against a real Piper server on
+`TTS_TEST_URL` (default `http://127.0.0.1:5000`), and checks the round trip through whisper-server
+when that is up too.
+
 ### Audio
 
 `src/audio/` contains the Opus encoder and decoder (`@evan/opus`), a linear resampler and WAV helpers.
@@ -206,6 +218,8 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `STT_URL`           | `http://127.0.0.1:8080` | whisper.cpp server (`scripts/whisper-server.sh`)                                                                                           |
 | `STT_TIMEOUT_MS`    | `15000`                 | Speech-to-text timeout per utterance                                                                                                       |
 | `TTS_URL`           | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
+| `TTS_VOICE`         | unset                   | Piper voice name, e.g. `en_US-ljspeech-medium`. Unset: the voice `piper-server.sh` was started with                                        |
+| `TTS_TIMEOUT_MS`    | `15000`                 | Text-to-speech timeout per sentence                                                                                                        |
 | `VAD_MIN_DB`        | `-55`                   | Frames quieter than this (dBFS) are never speech                                                                                           |
 | `VAD_MARGIN_DB`     | `12`                    | dB above the noise floor a frame must be to count as speech                                                                                |
 | `VAD_START_MS`      | `180`                   | Voiced time before speech counts as started                                                                                                |

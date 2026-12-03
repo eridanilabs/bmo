@@ -10,6 +10,7 @@ import type { SpeechToText } from "./speech/stt.js";
 import type { TextToSpeech } from "./speech/tts.js";
 import type { DeviceSession, SessionHandlers, Utterance } from "./session.js";
 import { BUSY_STATES, TurnStateMachine, type TurnTransition } from "./turn-state.js";
+import { TurnTimer } from "./turn-timer.js";
 
 export interface TurnPipelineOptions {
   stt: SpeechToText;
@@ -76,6 +77,9 @@ class StageError extends Error {
  *   turn. Silence for `confirmTimeoutMs` counts as no. BMO acknowledges the answer and the reply
  *   carries on.
  * - Failures show an alert on the device and end the turn.
+ * - Every turn ends with a `turn: latency` log line: how it ended and when each stage was reached
+ *   (see `TurnTimer`), plus `heardToAudioMs`, the delay the user perceives from finishing
+ *   speaking to hearing the reply.
  */
 export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
   const { endpointer } = options;
@@ -140,6 +144,8 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
     const m = machineFor(session);
     if (!m.dispatch({ type: "utterance" })) return;
     const turnNumber = m.turn;
+    const timer = new TurnTimer();
+    let outcome: "done" | "no_speech" | "error" | "cancelled" = "cancelled";
     const controller = new AbortController();
     const current = { controller } as { controller: AbortController; queue?: SpeechQueue };
     turn = current;
@@ -148,6 +154,7 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
     // Reports the first failure and ends the turn, which stops the other stages.
     const fail = (err: unknown) => {
       if (!live()) return;
+      outcome = "error";
       const stage = err instanceof StageError ? err.stage : "brain";
       session.logger.error(
         { err: err instanceof StageError ? err.cause : err, stage },
@@ -160,8 +167,10 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
 
     try {
       const text = await transcribe(session, utterance, signal);
+      timer.mark("transcript");
       if (!live()) return;
       if (!text) {
+        outcome = "no_speech";
         m.dispatch({ type: "no_speech" });
         return;
       }
@@ -178,6 +187,7 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
           logger: session.logger,
           ...(options.playback ? { playback: options.playback } : {}),
           onSentence: (sentence, index) => {
+            timer.mark("firstAudio");
             session.logger.info({ index: offset + index, text: sentence }, "turn: speaking");
             if (!live()) return;
             if (index === 0) m.dispatch({ type: "reply_start" });
@@ -192,12 +202,19 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
         return q;
       };
       let queue = newQueue();
+      const say = (sentences: Iterable<string>) => {
+        for (const sentence of sentences) {
+          timer.mark("firstSentence");
+          queue.push(sentence);
+        }
+      };
       const chunker = new SentenceChunker();
 
       /** Asks the user a yes/no question; the brain waits for the answer. */
       const confirm = async (question: string): Promise<ConfirmAnswer> => {
-        for (const sentence of chunker.push("\n")) queue.push(sentence);
-        queue.push(question);
+        timer.mark("question");
+        say(chunker.push("\n"));
+        say([question]);
         let result;
         try {
           result = await queue.end();
@@ -213,12 +230,10 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
         if (!live()) return "cancelled";
         m.dispatch({ type: "answered" });
         queue = newQueue();
-        if (answer !== "cancelled") queue.push(ACKNOWLEDGEMENTS[answer]);
+        if (answer !== "cancelled") say([ACKNOWLEDGEMENTS[answer]]);
         return answer;
       };
 
-      const started = performance.now();
-      let firstDeltaMs: number | undefined;
       try {
         for await (const output of options.brain.reply(text, {
           signal,
@@ -239,12 +254,12 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
             working = true;
             showFace(session, "thinking", output.status);
             // The brain paused: speak what it said so far rather than wait for its next text.
-            for (const sentence of chunker.push("\n")) queue.push(sentence);
+            say(chunker.push("\n"));
             continue;
           }
-          firstDeltaMs ??= performance.now() - started;
+          timer.mark("firstDelta");
           if (output.trim()) working = false;
-          for (const sentence of chunker.push(output)) queue.push(sentence);
+          say(chunker.push(output));
         }
       } catch (err) {
         if (!live()) return;
@@ -252,15 +267,9 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
         throw err instanceof StageError ? err : new StageError("brain", err);
       }
       if (!live()) return;
-      for (const sentence of chunker.flush()) queue.push(sentence);
-      session.logger.info(
-        {
-          sentences: spoken + queue.length,
-          firstDeltaMs: firstDeltaMs === undefined ? undefined : Math.round(firstDeltaMs),
-          replyMs: Math.round(performance.now() - started),
-        },
-        "turn: reply complete",
-      );
+      say(chunker.flush());
+      timer.mark("brainDone");
+      session.logger.info({ sentences: spoken + queue.length }, "turn: reply complete");
 
       let result;
       try {
@@ -268,11 +277,28 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       } catch (err) {
         throw new StageError("tts", err);
       }
-      if (result === "done" && live()) m.dispatch({ type: "reply_done" });
+      if (result === "done" && live()) {
+        outcome = "done";
+        m.dispatch({ type: "reply_done" });
+      }
     } catch (err) {
       fail(err);
     } finally {
       if (turn === current) turn = undefined;
+      timer.mark("end");
+      const timings = timer.timings();
+      const endpointMs = utterance.endpointDelayMs ?? 0;
+      session.logger.info(
+        {
+          outcome,
+          endpointMs,
+          ...timings,
+          ...(timings.firstAudioMs === undefined
+            ? {}
+            : { heardToAudioMs: endpointMs + timings.firstAudioMs }),
+        },
+        "turn: latency",
+      );
     }
   };
 

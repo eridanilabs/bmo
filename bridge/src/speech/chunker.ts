@@ -11,6 +11,12 @@ export interface ChunkerOptions {
    * sentence can't hold up speech. Default 200 characters.
    */
   maxChars?: number;
+  /**
+   * A first sentence longer than this is split at a comma, semicolon, colon or dash, so speech
+   * starts sooner: synthesis takes time in proportion to the sentence's length. Default 80
+   * characters, about 5 s of speech.
+   */
+  firstMaxChars?: number;
 }
 
 const ABBREVIATIONS = new Set([
@@ -48,6 +54,9 @@ const LINE_PREFIX = /^\s*(?:#{1,6}\s+|(?:>\s*)+|(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ x
 export class SentenceChunker {
   private readonly codeSummary: string;
   private readonly maxChars: number;
+  private readonly firstMaxChars: number;
+  /** Something has been emitted. */
+  private started = false;
   /** Raw text of the current, incomplete line. */
   private line = "";
   /** How much of the current line's prose has already been emitted. */
@@ -58,6 +67,7 @@ export class SentenceChunker {
   constructor(options: ChunkerOptions = {}) {
     this.codeSummary = options.codeSummary ?? DEFAULT_CODE_SUMMARY;
     this.maxChars = options.maxChars ?? 200;
+    this.firstMaxChars = options.firstMaxChars ?? 80;
   }
 
   /** Adds streamed text; returns any sentences it completed. */
@@ -81,6 +91,7 @@ export class SentenceChunker {
     if (this.line) this.endLine(out);
     this.inCode = false;
     this.lastWasCode = false;
+    this.started = false;
     return out;
   }
 
@@ -123,9 +134,11 @@ export class SentenceChunker {
   private emitSentences(prose: string, lineEnded: boolean, out: string[]): void {
     let from = this.emitted;
     for (const end of sentenceEnds(prose, from)) {
+      from = this.emitFirstClause(prose, from, end, out);
       this.emit(prose.slice(from, end), out);
       from = end;
     }
+    from = this.emitFirstClause(prose, from, prose.length, out);
     if (lineEnded) {
       this.emit(prose.slice(from), out);
       from = prose.length;
@@ -139,10 +152,23 @@ export class SentenceChunker {
     this.emitted = from;
   }
 
+  /**
+   * Before anything has been said, emits the first clause of an over-long `prose[from, end)`.
+   * Returns where the rest starts.
+   */
+  private emitFirstClause(prose: string, from: number, end: number, out: string[]): number {
+    if (this.started || end - from <= this.firstMaxChars) return from;
+    const cut = clauseBreak(prose, from, this.firstMaxChars);
+    if (cut === undefined) return from;
+    this.emit(prose.slice(from, cut), out);
+    return cut;
+  }
+
   private emit(raw: string, out: string[], isCode = false): void {
     const sentence = isCode ? raw : normalizeForSpeech(raw);
     if (!isSpeakable(sentence)) return;
     out.push(sentence);
+    this.started = true;
     this.lastWasCode = isCode;
   }
 }
@@ -175,15 +201,39 @@ function isAbbreviation(text: string, dot: number, end: number): boolean {
   return false;
 }
 
-/** Where to split an over-long run of prose: the last comma/semicolon/colon, else the last space. */
+const CLAUSE_MARKS = [", ", "; ", ": ", " — ", " – "];
+
+/**
+ * Just past the last comma, semicolon, colon or dash in `text[from, from + maxChars)` that leaves at
+ * least a third of `maxChars` before it. Breaks inside inline code or a Markdown link are skipped,
+ * so each piece still normalizes cleanly.
+ */
+function clauseBreak(text: string, from: number, maxChars: number): number | undefined {
+  const end = Math.min(text.length, from + maxChars);
+  let best: number | undefined;
+  let inCode = false;
+  let link: "none" | "text" | "url" = "none";
+  for (let i = from; i < end; i++) {
+    const c = text.charAt(i);
+    if (c === "`") inCode = !inCode;
+    else if (inCode) continue;
+    else if (link === "url") {
+      if (c === ")") link = "none";
+    } else if (c === "[") link = "text";
+    else if (c === "]" && link === "text") link = text.charAt(i + 1) === "(" ? "url" : "none";
+    else if (link === "none" && i - from > maxChars / 3) {
+      const mark = CLAUSE_MARKS.find((m) => text.startsWith(m, i) && i + m.length <= end);
+      if (mark) best = i + mark.trimEnd().length;
+    }
+  }
+  return best;
+}
+
+/** Where to split an over-long run of prose: the last clause break, else the last space. */
 function softBreak(text: string, from: number, maxChars: number): number {
+  const clause = clauseBreak(text, from, maxChars);
+  if (clause !== undefined) return clause;
   const window = text.slice(from, from + maxChars);
-  const punct = Math.max(
-    window.lastIndexOf(", "),
-    window.lastIndexOf("; "),
-    window.lastIndexOf(": "),
-  );
-  if (punct > maxChars / 3) return from + punct + 1;
   const space = window.lastIndexOf(" ");
   return space > 0 ? from + space : from + maxChars;
 }

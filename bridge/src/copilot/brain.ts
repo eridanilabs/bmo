@@ -105,8 +105,11 @@ export class CopilotBrain implements Brain {
           stream.push(delta);
           return;
         }
+        // Ends the message's last sentence now, not when the next message's text arrives. A
+        // message's tool calls come after its text, and the message only ends once their arguments
+        // have streamed (seconds, for a file's contents), so the first tool-call delta ends it too.
         case "assistant.message":
-          // Ends the message's last sentence now, not when the next message's text arrives.
+        case "assistant.tool_call_delta":
           if (unbroken) stream.push("\n\n");
           unbroken = false;
           return;

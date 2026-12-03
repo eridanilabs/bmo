@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { pino } from "pino";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
@@ -108,8 +109,14 @@ describe("turnHandlers", () => {
   });
 
   async function start(
-    options: Partial<TurnPipelineOptions> & { vad?: boolean; bargeIn?: boolean } = {},
+    options: Partial<TurnPipelineOptions> & {
+      vad?: boolean;
+      bargeIn?: boolean;
+      /** Receives every log record. */
+      logs?: Record<string, unknown>[];
+    } = {},
   ) {
+    const { logs } = options;
     bridge = createBridgeServer(
       {
         host: "127.0.0.1",
@@ -118,7 +125,12 @@ describe("turnHandlers", () => {
         deviceToken: undefined,
         allowedDevices: undefined,
       },
-      createLogger("silent"),
+      logs
+        ? pino(
+            { level: "info" },
+            { write: (line: string) => logs.push(JSON.parse(line) as Record<string, unknown>) },
+          )
+        : createLogger("silent"),
       {
         onDevice: (conn) => {
           const endpointer = options.vad
@@ -168,6 +180,42 @@ describe("turnHandlers", () => {
     const { pcm, sampleRate } = device.downlinkPcm();
     expect(pcm.length / sampleRate).toBeCloseTo(0.12, 1);
     expect(power(pcm, 440, sampleRate)).toBeGreaterThan(10 * power(pcm, 880, sampleRate));
+    await device.close();
+  });
+
+  it("logs when each stage of the turn was reached", async () => {
+    const logs: Record<string, unknown>[] = [];
+    const device = await start({ logs, brain: scriptedBrain(["Hi ", "there. More."], 20) });
+    await speak(device);
+    await device.waitFor(isTts("stop"));
+    await sleep(20);
+    const latency = logs.filter((l) => l.msg === "turn: latency");
+    expect(latency).toHaveLength(1);
+    const t = latency[0] as Record<string, number>;
+    expect(t).toMatchObject({ outcome: "done", endpointMs: 0 });
+    const order = ["transcriptMs", "firstDeltaMs", "firstSentenceMs", "firstAudioMs", "endMs"];
+    for (const key of [...order, "brainDoneMs"]) expect(t[key], key).toBeTypeOf("number");
+    for (let i = 1; i < order.length; i++) {
+      expect(t[order[i] as string]).toBeGreaterThanOrEqual(t[order[i - 1] as string] as number);
+    }
+    // The brain may finish before the first sentence is synthesized, but not before writing it.
+    expect(t.brainDoneMs).toBeGreaterThanOrEqual(t.firstSentenceMs as number);
+    // The first sentence waited for the second delta; the brain's 20 ms pauses show up.
+    expect(t.firstSentenceMs).toBeGreaterThanOrEqual(35);
+    expect(t.heardToAudioMs).toBe(t.firstAudioMs);
+    await device.close();
+  });
+
+  it("counts the endpointer's wait for silence in the perceived latency", async () => {
+    const logs: Record<string, unknown>[] = [];
+    const device = await start({ logs, vad: true, playback: fast });
+    device.listenStart("realtime");
+    await device.streamPcm(utterance({ pre: 0.5, speech: 1, post: 1 }), { paceMs: 0 });
+    await device.waitFor(isTts("stop"));
+    await sleep(20);
+    const t = logs.find((l) => l.msg === "turn: latency") as Record<string, number>;
+    expect(t.endpointMs).toBe(new EnergyVad().config.silenceMs);
+    expect(t.heardToAudioMs).toBe(Number(t.endpointMs) + Number(t.firstAudioMs));
     await device.close();
   });
 

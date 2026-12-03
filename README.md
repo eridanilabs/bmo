@@ -68,5 +68,8 @@ Clone with submodules: `git clone --recurse-submodules https://github.com/eridan
 - **whisper.cpp** (MIT, The ggml authors), the **Whisper** models (MIT, OpenAI) and **Silero VAD** (MIT)
   are downloaded by `scripts/setup-whisper.sh` for local speech-to-text and aren't redistributed here.
   See [docs/speech.md](docs/speech.md#licensing).
+- **Piper** (`piper-tts`, GPL-3.0-or-later, Open Home Foundation) is installed by `scripts/setup-piper.sh`
+  into its own venv and used as a separate HTTP server; it isn't redistributed or linked. Its voices
+  are MIT, trained on public-domain/CC0 data. See [docs/speech.md](docs/speech.md#licensing-tts).
 - **GitHub Copilot**, **Waveshare**, and **Espressif/ESP32** are trademarks of their respective owners
   and are referenced only to describe compatibility.

@@ -6,7 +6,7 @@ stays on your machine, and either service can be swapped out (cloud providers ar
 | Service | Engine | Default URL | Bridge setting |
 | --- | --- | --- | --- |
 | STT | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) `whisper-server` | `http://127.0.0.1:8080` | `STT_URL` |
-| TTS | Piper (#28) | `http://127.0.0.1:5000` | `TTS_URL` |
+| TTS | [Piper](https://github.com/OHF-Voice/piper1-gpl) HTTP server | `http://127.0.0.1:5000` | `TTS_URL` |
 
 Engines and models are installed under `$BMO_DATA_DIR` (default `~/.local/share/bmo`), never in the
 repo.
@@ -97,3 +97,79 @@ whisper.cpp is MIT (Copyright (c) 2023-2026 The ggml authors). The Whisper model
 model is MIT (Silero Team), converted by ggml-org
 ([huggingface.co/ggml-org/whisper-vad](https://huggingface.co/ggml-org/whisper-vad)). None of these
 are redistributed by this repo.
+
+## Text-to-speech: Piper
+
+```sh
+scripts/setup-piper.sh             # piper-tts 1.8.0 in a venv + the en_US-kristin-medium voice (64 MB)
+scripts/piper-server.sh            # serves TTS_URL=http://127.0.0.1:5000
+```
+
+`setup-piper.sh` creates a Python venv under `$BMO_DATA_DIR/piper` (from `$PYTHON`, the repo's mise
+Python, or `python3`; it needs `venv`, which Ubuntu's system Python lacks without `python3-venv`),
+installs `piper-tts[http]`, and downloads voices from a pinned
+[rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) revision with SHA-256 checks.
+`--voice` adds more voices. `piper-server.sh` takes `--voice`, `--host` and `--port`, and passes
+anything after `--` to Piper (e.g. `-- --length-scale 0.9` for faster speech).
+
+From the command line:
+
+```sh
+echo "Hello from BMO." | ~/.local/share/bmo/piper/venv/bin/python -m piper \
+  -m ~/.local/share/bmo/piper/voices/en_US-kristin-medium.onnx -f hello.wav
+```
+
+### HTTP API
+
+```sh
+curl -X POST 127.0.0.1:5000/synthesize -H 'Content-Type: application/json' \
+  -d '{"text":"Okay! I found three failing tests."}' -o reply.wav
+```
+
+The request is JSON: `text`, plus optional `voice` (any voice in the data dir), `length_scale`,
+`noise_scale` and `noise_w_scale`. The response is a whole 22.05 kHz mono 16-bit WAV, labeled
+`text/html` (a Flask quirk). Empty text returns HTTP 500. `GET /voices` lists the installed voices.
+The bridge resamples to the device's 24 kHz and encodes 60 ms Opus frames (#29). It sends sentences
+one at a time (#30), so speech starts after the first sentence instead of the whole reply.
+
+### Voice choice
+
+BMO needs an original voice. **Do not clone or imitate the show's voice actor** (see the
+[README](../README.md#third-party-notices-and-disclaimer)). We only offer Piper voices trained on
+public-domain or CC0 recordings:
+
+| Voice | Dataset (license) | Notes |
+| --- | --- | --- |
+| `en_US-kristin-medium` (default) | LibriVox audiobooks (public domain) | US English female, 22.05 kHz, output about -16 dBFS RMS |
+| `en_US-ljspeech-medium` | LJ Speech (public domain) | US English female, 22.05 kHz, about 2 dB quieter |
+| `en_US-kathleen-low` | Kathleen dataset (CC0) | US English female, 16 kHz, lowest quality, fastest |
+
+Each voice's test sentence round-tripped through whisper `base.en` word for word. Nobody has judged
+the voices by ear yet; pick by listening on the device (#29, #45). A higher, more playful BMO voice
+(pitch shift and a faster `length_scale`) is left for the M4 face and personality work.
+
+### Latency
+
+Same machine as above (i5-10500T, CPU only, warm), for "Okay! I found three failing tests in the
+bridge. Want me to fix them?" (4.6 s of audio). Medians of 5 runs:
+
+| | `kristin-medium` | `ljspeech-medium` | `kathleen-low` |
+| --- | --- | --- | --- |
+| In-process, first audio chunk | **24 ms** | 24 ms | 18 ms |
+| In-process, whole sentence | 128 ms | 150 ms | 105 ms |
+| HTTP `/synthesize`, whole WAV | **136 ms** | not tested | not tested |
+| HTTP, "On it!" | 24 ms | not tested | not tested |
+
+That is about 35× faster than real time, so TTS adds little to a turn. With sentence-by-sentence
+synthesis, the time to the first spoken word is mostly STT and Copilot.
+
+### Licensing (TTS)
+
+`piper-tts` (Open Home Foundation's [piper1-gpl](https://github.com/OHF-Voice/piper1-gpl), the
+successor to the archived MIT `rhasspy/piper`) is **GPL-3.0-or-later** and bundles espeak-ng
+(GPL-3.0). The setup script installs it from PyPI into a separate venv, and the bridge only talks to
+it over HTTP as a separate program. Nothing from Piper is copied into, linked with or redistributed
+by this repo, so the MIT license of this repo is unaffected. If you ever bundle Piper with BMO (e.g.
+a Docker image), that bundle has to meet the GPL's terms. The voice models are MIT
+(rhasspy/piper-voices), and their training data licenses are in the table above.
+

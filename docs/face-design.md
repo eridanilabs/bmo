@@ -226,6 +226,11 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
 - Animations must not touch the audio task. The level is read from a shared atomic; drawing happens
   in the LVGL task only.
 - If the panel tears or the frame rate drops, drop the idle bob first, then the catch-lights.
+- Stock `RgbLcdDisplay` limits: the esp_lvgl_port tick is `timer_period_ms = 50`, so LVGL time
+  (and every animation) advances in 50 ms steps, about 20 fps at best. The port also uses
+  `full_refresh` + `direct_mode` + `avoid_tearing`, so each frame redraws the whole 480 × 480
+  screen. Reaching 30 fps means a shorter tick (5–10 ms) for `BmoDisplay`, measured on the device
+  (#50).
 
 ## Firmware hooks needed
 

@@ -28,6 +28,8 @@ all run on the host.
 
 ## Documentation
 
+- [docs/getting-started.md](docs/getting-started.md): **start here**, from a fresh clone to talking to
+  Copilot through BMO.
 - [docs/hardware-and-references.md](docs/hardware-and-references.md): the board, its pinout, and the
   xiaozhi-esp32 open-source project we plan to build on.
 - [docs/protocol-mapping.md](docs/protocol-mapping.md): how the device↔server protocol maps to Copilot
@@ -50,9 +52,11 @@ all run on the host.
 
 ## Status
 
-Planning complete. Work is tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). Firmware
-base added as a submodule and verified on the hardware. The bridge scaffold (`bridge/`) is in place; the
-protocol, speech and Copilot pieces are in progress.
+Prototype in progress, tracked as GitHub issues (see [docs/roadmap.md](docs/roadmap.md)). The host
+side works end to end: speech-to-text, Copilot (with spoken permission questions), and
+sentence-by-sentence text-to-speech, tested with the fake device. The board runs the xiaozhi-based
+firmware, connects to the bridge and draws the BMO face. The face's animations and on-device tuning
+(mic level, voice, barge-in) are still being worked on.
 
 Clone with submodules: `git clone --recurse-submodules https://github.com/eridanilabs/bmo.git`.
 

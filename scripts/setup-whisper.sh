@@ -77,8 +77,10 @@ fetch() {
   mv "$2.part" "$2"
 }
 
+# Runs the tools rather than just finding them: a version manager's shim (e.g. mise) can be on PATH
+# without a version that works here.
 have_toolchain() {
-  command -v cmake >/dev/null && { command -v c++ >/dev/null || command -v clang++ >/dev/null; }
+  cmake --version >/dev/null 2>&1 && { c++ --version >/dev/null 2>&1 || clang++ --version >/dev/null 2>&1; }
 }
 
 build_from_source() {

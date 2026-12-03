@@ -22,6 +22,11 @@ export interface Utterance {
   readonly reason: "listen_stop" | "endpoint";
   /** True if frames past `maxUtteranceFrames` were dropped. */
   readonly truncated: boolean;
+  /**
+   * How long the endpointer waited after the user stopped speaking before ending the utterance
+   * (its silence timeout). Unset when the device ended it.
+   */
+  readonly endpointDelayMs?: number;
 }
 
 type Handler<A extends unknown[]> = (session: DeviceSession, ...args: A) => void | Promise<void>;
@@ -123,7 +128,7 @@ export class DeviceSession {
    * Hands the buffered audio to `onUtterance` and starts a new buffer. The session keeps
    * listening unless the device sent `listen stop`.
    */
-  endUtterance(reason: Utterance["reason"] = "endpoint"): void {
+  endUtterance(reason: Utterance["reason"] = "endpoint", endpointDelayMs?: number): void {
     const frames = this.frames;
     const truncated = this.truncated;
     this.frames = [];
@@ -136,7 +141,13 @@ export class DeviceSession {
       { reason, frames: frames.length, mode: this._mode, truncated },
       "session: utterance ended",
     );
-    this.call("onUtterance", { mode: this._mode, frames, reason, truncated });
+    this.call("onUtterance", {
+      mode: this._mode,
+      frames,
+      reason,
+      truncated,
+      ...(endpointDelayMs === undefined ? {} : { endpointDelayMs }),
+    });
   }
 
   /**

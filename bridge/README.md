@@ -143,6 +143,11 @@ npm run dev                                                                     
 npm run fake-device -- --wav test/fixtures/jfk-5s.wav --mode realtime --out reply.wav  # or without the board
 ```
 
+Each turn ends with a `turn: latency` log line timing every stage from the end of the utterance,
+plus `heardToAudioMs`, the delay the user hears between finishing speaking and BMO starting to
+answer (`src/turn-timer.ts`). See [docs/latency.md](../docs/latency.md) for the targets, the
+measurements and what to tune.
+
 `test/turn.test.ts` covers the pipeline with stub services, and runs one real turn through
 whisper-server and Piper when both are up.
 
@@ -248,7 +253,8 @@ delta into a `SentenceChunker` and it returns the sentences that delta completed
 after the first sentence. It handles abbreviations ("e.g.", "Dr.", initials), decimals and ellipses.
 Headings, list items, table rows and paragraphs each end a sentence. Fenced code blocks become one
 short spoken line ("I'll skip reading out the code."), and run-on prose is split at a comma after
-200 characters. `normalizeForSpeech()` strips emphasis, backticks, HTML and emoji, keeps link text,
+200 characters. A reply's first sentence is split at a clause break once it's over 80 characters
+(`firstMaxChars`), so BMO starts speaking sooner ([docs/latency.md](../docs/latency.md)). `normalizeForSpeech()` strips emphasis, backticks, HTML and emoji, keeps link text,
 reads bare URLs as "a link to <host>", shortens long paths to the file name and expands a few
 abbreviations.
 

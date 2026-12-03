@@ -148,7 +148,10 @@ export class Endpointer {
         return;
       case "speech_end":
         session.logger.debug({ ...event }, "endpointer: speech end");
-        session.endUtterance("endpoint");
+        session.endUtterance(
+          "endpoint",
+          event.reason === "silence" ? this.vad.config.silenceMs : 0,
+        );
         return;
       case "no_speech":
         session.logger.debug("endpointer: no speech");

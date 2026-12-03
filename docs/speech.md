@@ -164,7 +164,8 @@ bridge. Want me to fix them?" (4.6 s of audio). Medians of 5 runs:
 | HTTP, "On it!" | 24 ms | not tested | not tested |
 
 That is about 35× faster than real time, so TTS adds little to a turn. With sentence-by-sentence
-synthesis, the time to the first spoken word is mostly STT and Copilot.
+synthesis, the time to the first spoken word is mostly STT and Copilot. See
+[latency.md](latency.md) for whole-turn measurements.
 
 ### Licensing (TTS)
 

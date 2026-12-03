@@ -113,6 +113,41 @@ describe("toSentences", () => {
   });
 });
 
+describe("a long first sentence", () => {
+  const clause = "I checked all twelve files in the source folder and the tests,";
+  const long = `${clause} and three of them still need more unit tests written for them.`;
+
+  it("is split at a clause break so speech starts sooner; later ones aren't", () => {
+    expect(toSentences(`${long} ${long}`)).toEqual([clause, long.slice(clause.length + 1), long]);
+    expect(toSentences("Sure, I'll take a look. Done.")).toEqual([
+      "Sure, I'll take a look.",
+      "Done.",
+    ]);
+  });
+
+  it("isn't split inside inline code or a link", () => {
+    const link =
+      "The main entry point is [the session handler, in session.ts](https://github.com/foo/bar/blob/main/src/session.ts) which wires everything up.";
+    expect(toSentences(link)).toEqual([
+      "The main entry point is the session handler, in session.ts which wires everything up.",
+    ]);
+    const code =
+      'You can run `git log --format="%h, %s" --since=yesterday` to see what changed in the repository today.';
+    expect(toSentences(code)).toEqual([code.replaceAll("`", "")]);
+    const streamed = new SentenceChunker();
+    const out = Array.from(code).flatMap((c) => streamed.push(c));
+    expect([...out, ...streamed.flush()]).toEqual(toSentences(code));
+  });
+
+  it("gives up its first clause while still streaming", () => {
+    const chunker = new SentenceChunker();
+    expect(chunker.push(clause)).toEqual([]);
+    expect(chunker.push(" and three of them still")).toEqual([clause]);
+    expect(chunker.push(" need more unit tests written for them.")).toEqual([]);
+    expect(chunker.flush()).toEqual([long.slice(clause.length + 1)]);
+  });
+});
+
 describe("SentenceChunker streaming", () => {
   const reply = [
     "## Done!\n\nI ran the tests, e.g. `npm test`. Two failed... I fixed them.\n",

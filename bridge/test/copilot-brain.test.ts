@@ -84,6 +84,26 @@ describe("CopilotBrain", () => {
     expect(text).toBe("Sure, let me run the tests.\n\nThey all pass.\n\n");
   });
 
+  it("ends the text as soon as Copilot starts writing a tool call", async () => {
+    const fake = new FakeCopilotSession();
+    fake.onSend = () => {
+      fake.delta("Let me count them.");
+      fake.emit("assistant.tool_call_delta", {
+        toolCallId: "t",
+        toolName: "bash",
+        inputDelta: "{",
+      });
+    };
+    const { brain } = brainWith(fake);
+    const stream = brain.reply("hi", { signal: new AbortController().signal, deviceId: DEVICE });
+    const it = stream[Symbol.asyncIterator]();
+    expect(await it.next()).toEqual({ done: false, value: "Let me count them.\n\n" });
+    fake.emit("assistant.tool_call_delta", { toolCallId: "t", toolName: "bash", inputDelta: "}" });
+    fake.reply("Twelve.");
+    expect(await it.next()).toEqual({ done: false, value: "Twelve.\n\n" });
+    expect((await it.next()).done).toBe(true);
+  });
+
   it("reports each tool and intent as a status, in order with the text", async () => {
     const fake = new FakeCopilotSession();
     fake.onSend = () => {

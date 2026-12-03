@@ -153,8 +153,8 @@ ALLOWED_DEVICES=28:84:85:a2:4d:68
 
 Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
 
-- The status bar says "Listening". BMO decides you've finished after 0.8 s of silence and shows what
-  it heard.
+- The status bar says "Listening", BMO's eyes go wide and the bars under its mouth follow your voice.
+  BMO decides you've finished after 0.8 s of silence, then nods with a smile to show it heard you.
 - BMO shows its **thinking** face while Copilot works (eyes darting, dots under the mouth), with
   what it's doing at the top ("Running command").
 - BMO speaks the reply, sentence by sentence, starting about 2.5 s after you stop talking

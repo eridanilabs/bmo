@@ -4,6 +4,7 @@
 #include <lvgl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -199,17 +200,28 @@ int RenderStates(const std::string& out, std::vector<std::string> names) {
     return sheet.Write(out + "/sheet.png") ? 0 : 1;
 }
 
+// A made-up mic level for listening: quiet, then 2 s of syllables, then quiet.
+float SpeechLevel(uint32_t t) {
+    if (t < 400 || t >= 2400) return 0;
+    const float syllable = std::fabs(std::sin(3.14159265f * t / 260));
+    return 0.25f + 0.65f * syllable * (t % 1000 < 700 ? 1.0f : 0.4f);
+}
+
 // Runs a state's motion the way BmoDisplay does (a 33 ms timer, redrawing only on change) and
-// reports what it did, with filmstrips of the start and of the first blink and glance.
+// reports what it did, with filmstrips of the start and of the first blink and glance. `heard`
+// plays the heard nod over thinking at 300 ms; `listening` follows SpeechLevel.
 int RenderMotion(const std::string& out, const std::string& state, int seconds, uint32_t seed) {
     constexpr uint32_t kFrameMs = 33;
+    const bool heard = state == "heard";
+    const char* base_state = heard ? "thinking" : state.c_str();
     bmo::Face base;
-    if (!bmo::FindPreset(state.c_str(), &base)) {
+    if (!bmo::FindPreset(base_state, &base)) {
         std::fprintf(stderr, "unknown state: %s\n", state.c_str());
         return 2;
     }
     bmo::FaceMotion motion(seed);
-    motion.SetOptions(bmo::MotionFor(state.c_str()), 0);
+    motion.SetOptions(bmo::MotionFor(base_state), 0);
+    if (heard) motion.StartHeard(300);
 
     const std::string csv_path = out + "/" + state + ".csv";
     FILE* csv = std::fopen(csv_path.c_str(), "w");
@@ -217,7 +229,7 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         std::perror(csv_path.c_str());
         return 1;
     }
-    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_y,dots,changed\n");
+    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_y,dots,level,changed\n");
 
     std::vector<bmo::Face> frames;
     std::vector<uint32_t> times;
@@ -225,14 +237,15 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
     size_t redraws = 0;
     for (uint32_t t = 0; t <= static_cast<uint32_t>(seconds) * 1000; t += kFrameMs) {
         bmo::Face f = base;
+        motion.SetInputLevel(SpeechLevel(t));
         motion.Apply(t, &f);
         const bool changed = !(f == shown) || t == 0;
         if (changed) redraws++;
         shown = f;
         frames.push_back(f);
         times.push_back(t);
-        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.0f,%.2f,%d\n", t, f.left.lid, f.look_x, f.look_y,
-                     f.offset_y, f.dots, changed ? 1 : 0);
+        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%d\n", t, f.left.lid, f.look_x,
+                     f.look_y, f.offset_y, f.dots, f.level, changed ? 1 : 0);
     }
     std::fclose(csv);
     std::printf("wrote %s\n", csv_path.c_str());
@@ -255,7 +268,7 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
     };
     const auto blinks = spans([&](const bmo::Face& f) { return f.left.lid > base.left.lid; });
     // Only states that glance; the dart moves the eyes all the time.
-    const bool glancing = bmo::MotionFor(state.c_str()).glance;
+    const bool glancing = bmo::MotionFor(base_state).glance;
     const auto glances = spans([&](const bmo::Face& f) {
         return glancing && (f.look_x != base.look_x || f.look_y != base.look_y);
     });
@@ -303,7 +316,8 @@ int main(int argc, char** argv) {
                      "       %s --motion <out-dir> [state=neutral] [seconds=30] [seed=1]\n"
                      "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png, with\n"
                      "the status chip if given; or, with --motion, runs the state's motion and\n"
-                     "writes <state>.csv and filmstrips: start.png, blink.png, glance.png.\n",
+                     "writes <state>.csv and filmstrips: start.png, blink.png, glance.png.\n"
+                     "listening gets a made-up mic level; heard nods over thinking at 300 ms.\n",
                      argv[0], argv[0]);
         return 2;
     }

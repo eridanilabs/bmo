@@ -76,6 +76,7 @@ animate between values. This is the model `mockups.py` uses.
 | `cheeks`               | on/off                                            |                                                                   |
 | `overlay`              | none, `dots`, `level`, `question`, `zzz`, `tear`, `sparkle` | Animated decorations                                    |
 | `dots`                 | 0 … 2                                             | Which thinking dot is raised; between two, both partly (the wave) |
+| `level`                | 0 … 1                                             | Height of the listening bars (0: all 6 px; 1: the full 10–34 shape) |
 
 Mouth shapes:
 
@@ -255,6 +256,17 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
     transitions (#51) will ease that.
   - Thinking (#53) blinks, darts and waves its dots, so it redraws every frame (30 fps of full
     480 × 480 frames). The `render:` log during a long Copilot turn shows whether that fits.
+  - Listening (#52): the audio service stores the RMS of each processed mic frame in an atomic,
+    mapped from −55 dBFS (0) to −15 dBFS (1). That range is a first guess to tune on the device.
+    The animation timer smooths it (50 ms attack, 150 ms release), never lets it drop below a slow
+    1.2 s pulse (so the bars still move with no mic level), and rounds it to 1/28 so silence
+    doesn't redraw every frame. The level is 0 whenever voice processing is off.
+  - `BmoDisplay` polls the device state on each frame. For now it only uses it to show the
+    listening face while the device listens and the emotion is `neutral`; the other device states
+    are #51.
+  - Heard (#52) starts in `SetChatMessage("user", …)` with a non-empty transcript. For 450 ms it
+    puts the heard eyes, brows and mouth over the current state and nods the face down 10 px and back.
+    It then switches back at once; easing the eyes back over 130 ms is part of the transitions (#51).
 
 ## Firmware hooks needed
 

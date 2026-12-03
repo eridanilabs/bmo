@@ -81,13 +81,16 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   /tmp/face-preview/face-preview /tmp/face neutral    # or just the ones named
   /tmp/face-preview/face-preview /tmp/face --status "Running command" thinking   # with the chip
   /tmp/face-preview/face-preview --motion /tmp/face thinking 60 7   # motion: 60 s, random seed 7
+  /tmp/face-preview/face-preview --motion /tmp/face heard 5        # the heard nod over thinking
   ```
 
   It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
   contact sheet. Compare them with the mockups in [docs/face/](../docs/face/). `--status` adds the
   status chip (in Montserrat 30, standing in for the board's Noto Sans 30). `--motion` runs a state's
-  motion (`bmo_motion.cc`: blinks, glances and bob for `neutral`, dart and dots for `thinking`) on the
-  device's 33 ms frame timer and writes `<state>.csv` (lid, look, offset and dots per frame, and
+  motion (`bmo_motion.cc`: blinks, glances and bob for `neutral`, dart and dots for `thinking`, mic
+  level bars for `listening`) on the device's 33 ms frame timer. `listening` gets a made-up mic level
+  (quiet, then syllables from 0.4 to 2.4 s); `heard` plays the nod at 300 ms over `thinking`. It
+  writes `<state>.csv` (lid, look, offset, dots and level per frame, and
   whether it was redrawn) and filmstrips of the first 1.4 s and of the first blink and glance
   (`start.png`, `blink.png`, `glance.png`). It prints the counts and the share of frames redrawn
   (about 16 % for `neutral`, all of them for `thinking`).

@@ -7,6 +7,9 @@ export function createLogger(level: LogLevel = "info"): Logger {
   return pino({
     name: "bmo-bridge",
     level,
-    redact: { paths: ["deviceToken", "*.deviceToken", "token", "*.token"], censor: "***" },
+    redact: {
+      paths: ["deviceToken", "*.deviceToken", "copilotToken", "*.copilotToken", "token", "*.token"],
+      censor: "***",
+    },
   });
 }

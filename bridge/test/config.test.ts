@@ -12,6 +12,8 @@ describe("loadConfig", () => {
       deviceToken: undefined,
       allowedDevices: undefined,
       copilotWorkdir: "/srv/bmo",
+      copilotToken: undefined,
+      copilotModel: undefined,
       sttUrl: "http://127.0.0.1:8080",
       sttTimeoutMs: 15000,
       ttsUrl: "http://127.0.0.1:5000",
@@ -92,11 +94,26 @@ describe("loadConfig", () => {
   });
 });
 
+describe("Copilot token", () => {
+  it("prefers COPILOT_GITHUB_TOKEN, then GH_TOKEN, then GITHUB_TOKEN", () => {
+    const all = { COPILOT_GITHUB_TOKEN: "a", GH_TOKEN: "b", GITHUB_TOKEN: "c" };
+    expect(loadConfig(all, opts).copilotToken).toBe("a");
+    expect(loadConfig({ ...all, COPILOT_GITHUB_TOKEN: "" }, opts).copilotToken).toBe("b");
+    expect(loadConfig({ GITHUB_TOKEN: "c" }, opts).copilotToken).toBe("c");
+  });
+});
+
 describe("describeConfig", () => {
   it("masks the device token", () => {
     const c = loadConfig({ DEVICE_TOKEN: "0123456789abcdef" }, opts);
     expect(describeConfig(c).deviceToken).toBe("***");
     expect(JSON.stringify(describeConfig(c))).not.toContain("0123456789abcdef");
     expect(describeConfig(loadConfig({}, opts)).deviceToken).toBe("(unset)");
+  });
+
+  it("masks the Copilot token", () => {
+    const c = loadConfig({ GH_TOKEN: "gho_secret" }, opts);
+    expect(describeConfig(c).copilotToken).toBe("***");
+    expect(JSON.stringify(describeConfig(c))).not.toContain("gho_secret");
   });
 });

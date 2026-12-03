@@ -48,6 +48,16 @@ cd bridge && mise exec -- npm ci && mise exec -- npm run dev
 
 See [bridge/README.md](../bridge/README.md) for scripts and configuration.
 
+### Speech services
+
+The bridge needs a local STT server, and later a TTS server. Install and run them with the scripts in
+`scripts/`; see [speech.md](speech.md):
+
+```sh
+sudo apt install build-essential cmake   # optional: build whisper.cpp from source
+scripts/setup-whisper.sh && scripts/whisper-server.sh
+```
+
 ## Firmware toolchain (ESP-IDF)
 
 The firmware ([firmware/README.md](../firmware/README.md)) is built with ESP-IDF. xiaozhi-esp32 requires

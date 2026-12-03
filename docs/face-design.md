@@ -78,8 +78,9 @@ animate between values. This is the model `mockups.py` uses.
 
 Mouth shapes:
 
-- `smile` / `frown`: a stroked arc through both corners with the given sagitta (for LVGL: radius
-  r = (w²/4 + s²) / 2s, sweep 2·asin(w / 2r)). A curve near 0 is a flat line.
+- `smile` / `frown`: a stroked quadratic curve through both corners whose control point sits 2 × the
+  sagitta below (smile) or above (frown) the corners, so the middle dips by the sagitta. A curve
+  near 0 is a flat line.
 - `open` (speaking): a filled `MOUTH` pill with an `INK` outline (stroke 6). Height
   10 + 52 × open, width w × (0.86 + 0.14 × open). Above open 0.35, a `TONGUE` ellipse sits in the
   bottom of the pill. Below open 0.08 the mouth is drawn as the state's closed shape instead.
@@ -208,10 +209,13 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
 ## Rendering approach
 
 - One full-screen `lv_obj` for the face whose draw callback (`LV_EVENT_DRAW_MAIN`) draws the
-  current parameters with LVGL primitives: `lv_draw_rect` (ellipses as rounded rects with
-  `LV_RADIUS_CIRCLE`, pills), `lv_draw_arc` (smile, frown, happy eyes), `lv_draw_line` (brows, `x`
-  and `line` eyes, wavy mouth as a polyline), `lv_draw_triangle` and rects in `SCREEN` for lids.
-  No image assets and no vector-graphics (ThorVG) dependency.
+  current parameters. LVGL 9 has no native ellipse or curve primitive without the ThorVG vector
+  backend, so `bmo::FaceRenderer` rasterises each shape itself: polygons (ellipses, pills, lids,
+  curves flattened to points) are filled into an anti-aliased A8 mask covering only the shape's
+  bounding box, strokes use the distance to the polyline (round caps and joins), and each mask is
+  blended with `lv_draw_image` and a recolour. This matches `docs/face/mockups.py` almost
+  pixel-for-pixel. No image assets, fonts or ThorVG dependency; the "?" and "z" overlays are
+  strokes too. Mask buffers are pooled and reused between frames.
 - Labels for the chip and subtitle band are normal `lv_label`s on top, using the fork's Montserrat
   fonts (20 px and 24 px; Latin only is fine).
 - One `lv_timer` at 33 ms (30 fps) advances the animations and calls `lv_obj_invalidate_area` only

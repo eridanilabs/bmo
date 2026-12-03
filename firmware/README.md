@@ -77,8 +77,12 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   ```bash
   . scripts/idf-env.sh   # for cmake
   cmake -S firmware/tools/face-preview -B /tmp/face-preview && cmake --build /tmp/face-preview -j
-  /tmp/face-preview/face-preview /tmp/face.png
+  /tmp/face-preview/face-preview /tmp/face            # every state, plus sheet.png
+  /tmp/face-preview/face-preview /tmp/face neutral    # or just the ones named
   ```
+
+  It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
+  contact sheet. Compare them with the mockups in [docs/face/](../docs/face/).
 - Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
   (written at offset 0x0).
 - `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it

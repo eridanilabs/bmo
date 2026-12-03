@@ -69,7 +69,7 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   A URL saved in the device's Wi-Fi portal (advanced settings) overrides the built-in one, so leave it empty.
 - The BMO build also sets `CONFIG_BMO_FACE=y`. The board then uses `BmoDisplay`
   (`main/display/bmo/` in the fork): a mint screen with the BMO face instead of the stock emoji, keeping
-  the status bar and subtitles. The design is in [docs/face-design.md](../docs/face-design.md). Turn it off
+  the status bar, with its own subtitle band. The design is in [docs/face-design.md](../docs/face-design.md). Turn it off
   with `idf.py menuconfig` (Xiaozhi Assistant → "BMO face") or by removing the line from the overlay.
 - To check the face without the board, render it on this machine with the firmware's own LVGL and face
   code (needs one firmware build first, for `managed_components/`):
@@ -81,6 +81,9 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   /tmp/face-preview/face-preview /tmp/face neutral    # or just the ones named
   /tmp/face-preview/face-preview /tmp/face --status "Running command" thinking   # with the chip
   /tmp/face-preview/face-preview /tmp/face --alert Error sad error   # with the red alert chip
+  /tmp/face-preview/face-preview /tmp/face --subtitle "Here's what I found." speaking+talk   # the band
+  /tmp/face-preview/face-preview /tmp/face --transcript "What's in the README?" listening  # dimmed
+  /tmp/face-preview/face-preview /tmp/face --setup --subtitle "Connect to BMO-1A2B" neutral  # Wi-Fi setup
   /tmp/face-preview/face-preview --motion /tmp/face thinking 60 7   # motion: 60 s, random seed 7
   /tmp/face-preview/face-preview --motion /tmp/face heard 5        # the heard nod over thinking
   /tmp/face-preview/face-preview --motion /tmp/face thinking:happy 3   # a change of state at 600 ms
@@ -91,6 +94,8 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
   contact sheet. Compare them with the mockups in [docs/face/](../docs/face/). `--status` adds the
   status chip (in Montserrat 30, standing in for the board's Noto Sans 30), `--alert` the red one.
+  `--subtitle` fills the subtitle band, `--transcript` too but dimmed (the user's words), and
+  `--setup` draws the Wi-Fi setup and activation layout: a smaller face over a tall band.
   `--motion` runs a state's motion (`bmo_motion.cc`: blinks, glances and bob for `neutral`, dart and
   dots for `thinking`, mic level bars for `listening`, the "?" for `questioning`, a shake for
   `error`) on the device's 33 ms frame timer. `listening` gets a made-up mic level (quiet, then

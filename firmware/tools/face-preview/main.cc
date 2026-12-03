@@ -106,6 +106,7 @@ std::vector<uint8_t> ToRgb(const std::vector<uint16_t>& fb) {
 lv_display_t* disp;
 lv_obj_t* face_obj;
 bmo::StatusChip chip;
+bmo::SubtitleBand band;
 std::vector<uint16_t> fb(kSize * kSize);
 
 void SetupLvgl() {
@@ -125,6 +126,7 @@ void SetupLvgl() {
     lv_obj_set_size(face_obj, kSize, kSize);
     lv_obj_add_event_cb(face_obj, DrawCb, LV_EVENT_DRAW_MAIN, nullptr);
     chip.Create(scr);
+    band.Create(scr);
 }
 
 std::vector<uint8_t> Render(const bmo::Face& f) {
@@ -372,10 +374,13 @@ int main(int argc, char** argv) {
     const bool motion = argc >= 2 && std::strcmp(argv[1], "--motion") == 0;
     if (argc < 2 || (motion && argc < 3)) {
         std::fprintf(stderr,
-                     "usage: %s <out-dir> [--status <text> | --alert <text>] [state...]\n"
+                     "usage: %s <out-dir> [--status <text> | --alert <text>]\n"
+                     "          [--subtitle <text> | --transcript <text>] [--setup] [state...]\n"
                      "       %s --motion <out-dir> [state=neutral] [seconds=30] [seed=1]\n"
                      "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png, with\n"
-                     "the status chip if given (--alert: red); or, with --motion, runs the state's\n"
+                     "the status chip if given (--alert: red) and the subtitle band (--transcript:\n"
+                     "dimmed; --setup: the Wi-Fi setup layout, small face over a tall band); or,\n"
+                     "with --motion, runs the state's\n"
                      "motion and writes <state>.csv and filmstrips: start.png, blink.png,\n"
                      "glance.png.\n"
                      "listening gets a made-up mic level; heard nods over thinking at 300 ms;\n"
@@ -398,6 +403,13 @@ int main(int argc, char** argv) {
             chip.Show(argv[++i]);
         } else if (std::strcmp(argv[i], "--alert") == 0 && i + 1 < argc) {
             chip.Show(argv[++i], true);
+        } else if (std::strcmp(argv[i], "--subtitle") == 0 && i + 1 < argc) {
+            band.Show(argv[++i]);
+        } else if (std::strcmp(argv[i], "--transcript") == 0 && i + 1 < argc) {
+            band.Show(argv[++i], true);
+        } else if (std::strcmp(argv[i], "--setup") == 0) {
+            renderer.SetSetupLayout(true);
+            band.SetTall(true);
         } else {
             names.push_back(argv[i]);
         }

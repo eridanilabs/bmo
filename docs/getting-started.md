@@ -135,8 +135,8 @@ release **BOOT**.
 
 With the bridge running:
 
-1. The board starts a hotspot, `Xiaozhi-<MAC>`, and says so. Join it from a phone or laptop and
-   open `http://192.168.4.1`.
+1. The board starts a hotspot, `Xiaozhi-<MAC>`, and says so, with a small BMO face over the hotspot
+   name and address. Join it from a phone or laptop and open `http://192.168.4.1`.
 2. Pick your **2.4 GHz** network and enter its password. Leave the advanced OTA URL empty.
 3. The board reboots and joins Wi-Fi. The bridge logs `ota: device checked in` with the board's
    `deviceId` (its MAC), and BMO's face appears. The board connects to the bridge
@@ -154,15 +154,17 @@ ALLOWED_DEVICES=28:84:85:a2:4d:68
 Say **"Hi ESP"** (the wake word), tap the screen or press **BOOT**, then ask your question.
 
 - The status bar says "Listening", BMO's eyes go wide and the bars under its mouth follow your voice.
-  BMO decides you've finished after 0.8 s of silence, then nods with a smile to show it heard you.
+  BMO decides you've finished after 0.8 s of silence, then nods with a smile to show it heard you,
+  and what it heard appears, dimmed, in the band at the bottom.
 - BMO shows its **thinking** face while Copilot works (eyes darting, dots under the mouth), with
   what it's doing at the top ("Running command").
 - BMO speaks the reply, sentence by sentence, starting about 2.5 s after you stop talking
-  ([latency.md](latency.md)). Its mouth opens and closes with the sound.
+  ([latency.md](latency.md)). Its mouth opens and closes with the sound, and the band at the bottom
+  shows the sentence it's saying.
 - If Copilot wants to run a command or change a file, BMO asks, with a raised eyebrow, a "?" and
   "Yes or no?" at the top. Answer "yes" or "no".
 - If something fails (speech-to-text, Copilot, the server), BMO looks sad or shows X eyes, with a
-  red chip at the top and the reason as text.
+  red chip at the top and the reason in the band at the bottom.
 - Tap the screen, press **BOOT** or say "Hi ESP" while BMO is talking to stop it. A tap while it's
   listening stops listening. Don't double-press **BOOT**: that turns echo cancellation off.
 

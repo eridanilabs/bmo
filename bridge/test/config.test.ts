@@ -28,6 +28,7 @@ describe("loadConfig", () => {
         maxSpeechMs: 30000,
         noSpeechMs: 10000,
         prerollMs: 300,
+        bargeIn: { enabled: false, marginDb: 18, startMs: 400 },
       },
       loopback: false,
       recordDir: undefined,
@@ -59,6 +60,8 @@ describe("loadConfig", () => {
         TTS_TIMEOUT_MS: "5000",
         VAD_MIN_DB: "-60",
         VAD_SILENCE_MS: "900",
+        BARGE_IN: "true",
+        BARGE_IN_MARGIN_DB: "15",
         LOG_LEVEL: "debug",
       },
       opts,
@@ -73,7 +76,12 @@ describe("loadConfig", () => {
       loopback: true,
       ttsVoice: "en_US-ljspeech-medium",
       ttsTimeoutMs: 5000,
-      endpointer: { minLevelDb: -60, silenceMs: 900, startMs: 180 },
+      endpointer: {
+        minLevelDb: -60,
+        silenceMs: 900,
+        startMs: 180,
+        bargeIn: { enabled: true, marginDb: 15, startMs: 400 },
+      },
       logLevel: "debug",
     });
   });
@@ -88,6 +96,7 @@ describe("loadConfig", () => {
     [{ LOG_LEVEL: "loud" }, "LOG_LEVEL"],
     [{ VAD_MIN_DB: "10" }, "VAD_MIN_DB"],
     [{ LOOPBACK: "yes" }, "LOOPBACK"],
+    [{ BARGE_IN: "on" }, "BARGE_IN"],
     [{ VAD_SILENCE_MS: "-1" }, "VAD_SILENCE_MS"],
   ])("rejects invalid %o", (env, key) => {
     expect(() => loadConfig(env, opts)).toThrow(ConfigError);

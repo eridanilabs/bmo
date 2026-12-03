@@ -82,6 +82,36 @@ speech until it has been the floor for a whole window. That gives one false utte
 this unreliable, the next step is Silero VAD via onnxruntime-node behind the same `VadEvent`
 interface. Record real sessions with `RECORD_DIR` to tune the thresholds.
 
+## Barge-in (#41)
+
+The user can interrupt BMO three ways. All of them cancel the Copilot turn (`session.abort()`), stop
+synthesis and send `tts stop` if playback had started. The firmware stays in its speaking state
+until it gets `tts stop`, then goes back to listening (idle in manual mode).
+
+- **Tap the screen** while BMO talks: the device sends `abort`. A tap while it is still listening
+  (the bridge transcribing or thinking) closes the audio channel instead, which also cancels the turn.
+- **Wake word** while BMO talks or listens: `abort` with `"reason":"wake_word_detected"`, then a new
+  `listen start`.
+- **Talk over the reply** (bridge-side, opt-in with `BARGE_IN=1`). Only in realtime mode, where the
+  device's echo cancellation (AEC) keeps the mic streaming while it speaks.
+
+While a reply plays, `Endpointer` runs a second, stricter VAD over the uplink:
+`BARGE_IN_MARGIN_DB` (18) over the noise floor for `BARGE_IN_START_MS` (400 ms). The main VAD's
+12 dB would count what AEC leaves of BMO's own voice as speech. When the stricter VAD fires, the
+bridge aborts the turn. The main VAD then carries on already in speech, with the buffered pre-roll
+and onset, so what the user said becomes the next utterance.
+
+Barge-in is off by default until it has been tuned against the board's real echo. After every reply
+in realtime mode the bridge logs what the mic heard (whether or not barge-in is on):
+
+```
+endpointer: mic during reply  {ms, maxDb, noiseFloorDb, longestVoicedMs, bargeIn}
+```
+
+`longestVoicedMs` is the longest run of frames over the barge-in threshold. If BMO talking alone keeps
+it well under `BARGE_IN_START_MS`, and talking over BMO goes over it, barge-in is safe to turn on.
+Otherwise, raise `BARGE_IN_MARGIN_DB`.
+
 ## Licensing
 
 libopus is BSD-3-Clause, Copyright 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin,

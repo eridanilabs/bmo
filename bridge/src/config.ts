@@ -2,7 +2,7 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { DEFAULT_VAD_CONFIG } from "./audio/vad.js";
-import type { EndpointerConfig } from "./endpointer.js";
+import { DEFAULT_BARGE_IN, type EndpointerConfig } from "./endpointer.js";
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 
@@ -14,6 +14,16 @@ const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === 
 
 const ms = (def: number) =>
   z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(600_000).default(def));
+
+/** `0`/`1`/`false`/`true`, default off. */
+const flag = () =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(["0", "1", "false", "true"])
+      .default("0")
+      .transform((v) => v === "1" || v === "true"),
+  );
 
 const envSchema = z.object({
   PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(8000)),
@@ -60,13 +70,13 @@ const envSchema = z.object({
   VAD_MAX_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.maxSpeechMs),
   VAD_NO_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.noSpeechMs),
   VAD_PREROLL_MS: ms(DEFAULT_PREROLL_MS),
-  LOOPBACK: z.preprocess(
+  BARGE_IN: flag(),
+  BARGE_IN_MARGIN_DB: z.preprocess(
     emptyToUndefined,
-    z
-      .enum(["0", "1", "false", "true"])
-      .default("0")
-      .transform((v) => v === "1" || v === "true"),
+    z.coerce.number().min(0).max(60).default(DEFAULT_BARGE_IN.marginDb),
   ),
+  BARGE_IN_START_MS: ms(DEFAULT_BARGE_IN.startMs),
+  LOOPBACK: flag(),
   RECORD_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default("info")),
 });
@@ -164,6 +174,11 @@ export function loadConfig(
       maxSpeechMs: e.VAD_MAX_SPEECH_MS,
       noSpeechMs: e.VAD_NO_SPEECH_MS,
       prerollMs: e.VAD_PREROLL_MS,
+      bargeIn: {
+        enabled: e.BARGE_IN,
+        marginDb: e.BARGE_IN_MARGIN_DB,
+        startMs: e.BARGE_IN_START_MS,
+      },
     },
     loopback: e.LOOPBACK,
     recordDir: e.RECORD_DIR === undefined ? undefined : path.resolve(cwd, e.RECORD_DIR),

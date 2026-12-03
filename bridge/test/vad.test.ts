@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UPLINK_SAMPLE_RATE, frameSamples } from "../src/audio/opus.js";
 import { EnergyVad, levelDb, type VadConfig, type VadEvent } from "../src/audio/vad.js";
-import { Endpointer } from "../src/endpointer.js";
+import { Endpointer, type BargeInConfig } from "../src/endpointer.js";
 import { FakeDevice } from "../src/fake-device.js";
 import { createLogger } from "../src/logger.js";
 import { createBridgeServer, type BridgeServer } from "../src/server.js";
 import { DeviceSession, type Utterance } from "../src/session.js";
-import { cat, frames, noise, silence, utterance } from "./signal.js";
+import { cat, frames, mix, noise, silence, speechLike, utterance } from "./signal.js";
 
 const RATE = UPLINK_SAMPLE_RATE;
 const FRAME = frameSamples(RATE);
@@ -95,7 +95,7 @@ describe("Endpointer with a device session", () => {
     bridge = undefined;
   });
 
-  async function start(onNoSpeech = vi.fn()) {
+  async function start(onNoSpeech = vi.fn(), bargeIn?: BargeInConfig) {
     const utterances: Utterance[] = [];
     let endpointer: Endpointer | undefined;
     bridge = createBridgeServer(
@@ -110,7 +110,7 @@ describe("Endpointer with a device session", () => {
       {
         onDevice: (conn) => {
           const ep = new Endpointer(
-            { ...new EnergyVad().config, noSpeechMs: 5000, prerollMs: 300 },
+            { ...new EnergyVad().config, noSpeechMs: 5000, prerollMs: 300, bargeIn },
             { onNoSpeech },
           );
           endpointer = ep;
@@ -188,5 +188,58 @@ describe("Endpointer with a device session", () => {
     await settle();
     expect(utterances).toHaveLength(1);
     expect(utterances[0]?.frames.length).toBeLessThan(40);
+  });
+
+  describe("talking over a reply", () => {
+    const bargeIn = { enabled: true, marginDb: 18, startMs: 400 };
+    /** BMO's voice as left by echo cancellation: 15 dB over the background, for `seconds`. */
+    const echo = (seconds: number) =>
+      mix(speechLike(RATE, seconds, -50), noise(RATE, seconds, -65, 7));
+    /** The user starts talking 1.5 s into a 2.5 s reply, for 1.5 s, then stops. */
+    const interrupted = () =>
+      mix(echo(2.5), cat(silence(1.5), speechLike(RATE, 1.5, -28), noise(RATE, 1.5, -65, 3)));
+
+    it("ignores BMO's own echo", async () => {
+      const { device, utterances, settle, endpointer } = await start(vi.fn(), bargeIn);
+      device.listenStart("realtime");
+      await settle();
+      const onBargeIn = vi.fn();
+      endpointer()?.pause(onBargeIn);
+      await device.streamPcm(echo(6), { paceMs: 0 });
+      await settle();
+      expect(onBargeIn).not.toHaveBeenCalled();
+      expect(utterances).toEqual([]);
+    });
+
+    it("stops the reply and keeps what the user said for the next utterance", async () => {
+      const { device, utterances, settle, endpointer } = await start(vi.fn(), bargeIn);
+      device.listenStart("realtime");
+      await settle();
+      const onBargeIn = vi.fn();
+      endpointer()?.pause(onBargeIn);
+      await device.streamPcm(interrupted(), { paceMs: 0 });
+      await settle();
+      expect(onBargeIn).toHaveBeenCalledOnce();
+      expect(utterances).toHaveLength(1);
+      // The 1.5 s of speech plus its lead-in (≤ 300 ms pre-roll + 400 ms onset) and ≤ 1 s of silence.
+      const ms = (utterances[0]?.frames.length ?? 0) * 60;
+      expect(ms).toBeGreaterThan(1500);
+      expect(ms).toBeLessThan(300 + 400 + 1500 + 1000);
+    });
+
+    it.each([
+      ["barge-in is off", "realtime", { ...bargeIn, enabled: false }],
+      ["the mic is off while BMO talks (auto mode)", "auto", bargeIn],
+    ] as const)("doesn't interrupt when %s", async (_, mode, config) => {
+      const { device, utterances, settle, endpointer } = await start(vi.fn(), config);
+      device.listenStart(mode);
+      await settle();
+      const onBargeIn = vi.fn();
+      endpointer()?.pause(onBargeIn);
+      await device.streamPcm(interrupted(), { paceMs: 0 });
+      await settle();
+      expect(onBargeIn).not.toHaveBeenCalled();
+      expect(utterances).toEqual([]);
+    });
   });
 });

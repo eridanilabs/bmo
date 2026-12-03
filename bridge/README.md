@@ -109,8 +109,10 @@ face. Otherwise a sentence starting to play switches it to `happy`. The firmware
 (`EMOTIONS` in `src/protocol.ts`). See [docs/protocol-mapping.md](../docs/protocol-mapping.md#event-mapping).
 
 In auto/realtime mode the endpointer is paused from the end of the utterance until the reply has
-played, so BMO doesn't hear itself (barge-in is #41). The device's `abort`, a new `listen start` or
-the connection closing cancels STT, the brain and playback. If a stage fails, the device shows an
+played, so BMO doesn't hear itself. While the reply plays it only listens for the user talking over
+it (barge-in, `BARGE_IN=1`, see below). The device's `abort` (a tap or the wake word), barge-in, a new
+`listen start` or the connection closing cancels STT, the brain (Copilot's `session.abort()`) and
+playback. Playback that had started ends with `tts stop`, which puts the device back to listening. If a stage fails, the device shows an
 `alert` with a sad face ("Speech-to-text isn't available", "I couldn't come up with an answer",
 "Text-to-speech isn't available") and the turn ends. The bridge warns at startup if `STT_URL` or
 `TTS_URL` isn't reachable.
@@ -154,7 +156,12 @@ uplink frame and runs an energy VAD (`src/audio/vad.ts`):
 - While waiting for speech, the session buffer is trimmed to the last `VAD_PREROLL_MS` (plus the
   onset), so silence never reaches STT or fills the buffer.
 - After `VAD_NO_SPEECH_MS` with no speech, `onNoSpeech` fires.
-- `pause()` and `resume()` discard the uplink while a reply plays.
+- `pause()` and `resume()` discard the uplink while a turn is busy.
+- Barge-in: while a reply plays in realtime mode, the turn pipeline passes `pause(onBargeIn)`. A
+  stricter VAD (`BARGE_IN_MARGIN_DB`, `BARGE_IN_START_MS`) watches the mic. With `BARGE_IN=1`, the
+  user talking over BMO aborts the turn, like the device's `abort`, and their speech becomes the next
+  utterance. Mic levels heard during each reply are logged (`endpointer: mic during reply`) for
+  tuning. See [docs/audio.md](../docs/audio.md#barge-in-41).
 
 Manual mode is left to the device's `listen stop`. See
 [docs/audio.md](../docs/audio.md#end-of-speech-detection-85) for the algorithm and tuning.
@@ -341,6 +348,9 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `VAD_MAX_SPEECH_MS`    | `30000`                 | Longest utterance                                                                                                                                                     |
 | `VAD_NO_SPEECH_MS`     | `10000`                 | Silence before "no speech" is reported                                                                                                                                |
 | `VAD_PREROLL_MS`       | `300`                   | Audio kept from before speech started                                                                                                                                 |
+| `BARGE_IN`             | `0`                     | `1`: the user talking over a reply stops it (realtime mode). See [Barge-in](../docs/audio.md#barge-in-41)                                                             |
+| `BARGE_IN_MARGIN_DB`   | `18`                    | dB above the noise floor that counts as talking over BMO                                                                                                              |
+| `BARGE_IN_START_MS`    | `400`                   | Time talking over BMO before the reply stops                                                                                                                          |
 | `RECORD_DIR`           | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                                                  |
 | `LOOPBACK`             | `0`                     | `1` plays each utterance back to the device (see [Playback and loopback](#playback-and-loopback))                                                                     |
 | `LOG_LEVEL`            | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                        |

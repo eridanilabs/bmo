@@ -48,8 +48,9 @@ class StageError extends Error {
  *   `thinking` until the brain writes more text: sentences spoken meanwhile, like "Let me run the
  *   tests.", keep it. Otherwise a sentence starting to play switches it to `happy`. The firmware
  *   itself returns to `neutral` when the reply ends.
- * - The device's `abort`, a new `listen start` mid-turn, or the session closing cancel STT, the
- *   brain and playback.
+ * - The device's `abort`, the user talking over the reply (barge-in, see `Endpointer`), a new
+ *   `listen start` mid-turn, or the session closing cancel STT, the brain and playback. Playback
+ *   that had started ends with `tts stop`, which puts the device back to listening.
  * - Failures show an alert on the device and end the turn.
  */
 export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
@@ -88,7 +89,13 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       working = false;
       showFace(session, "thinking");
     }
-    if (BUSY_STATES.has(t.to)) {
+    if (t.to === "speaking") {
+      endpointer?.pause(() => {
+        session.logger.info("turn: barge-in");
+        const m = machineFor(session);
+        if (m.busy) m.dispatch({ type: "abort" });
+      });
+    } else if (BUSY_STATES.has(t.to)) {
       endpointer?.pause();
     } else {
       endpointer?.resume();

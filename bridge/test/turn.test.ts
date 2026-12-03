@@ -1,0 +1,373 @@
+import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, describe, expect, it } from "vitest";
+import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
+import { EnergyVad } from "../src/audio/vad.js";
+import { wavToPcm } from "../src/audio/wav.js";
+import { EchoBrain, type Brain, type BrainContext } from "../src/brain.js";
+import { Endpointer } from "../src/endpointer.js";
+import { FakeDevice, type Received } from "../src/fake-device.js";
+import { createLogger } from "../src/logger.js";
+import { createBridgeServer, type BridgeServer } from "../src/server.js";
+import { DeviceSession } from "../src/session.js";
+import { WhisperServerStt, type SpeechToText, type TranscribeOptions } from "../src/speech/stt.js";
+import { PiperHttpTts, type Speech, type TextToSpeech } from "../src/speech/tts.js";
+import { turnHandlers, type TurnPipelineOptions } from "../src/turn.js";
+import { power, sine, utterance } from "./signal.js";
+
+const stubStt = (
+  transcribe: (o?: TranscribeOptions) => Promise<string> | string,
+): SpeechToText => ({
+  transcribe: async (pcm, rate, o) => ({
+    text: await transcribe(o),
+    audioMs: (pcm.length / rate) * 1000,
+    elapsedMs: 1,
+  }),
+});
+
+/** Speaks each sentence as a 440 Hz tone, 0.12 s long (2 frames). */
+const toneTts = (fail = false): TextToSpeech => ({
+  synthesize: (text): Promise<Speech> =>
+    fail
+      ? Promise.reject(new Error("piper is down"))
+      : Promise.resolve({
+          pcm: text ? sine(440, DOWNLINK_SAMPLE_RATE, 0.12) : new Int16Array(0),
+          sampleRate: DOWNLINK_SAMPLE_RATE,
+          elapsedMs: 1,
+        }),
+});
+
+/** A brain that streams `deltas`, waiting `delayMs` before each, and records its contexts. */
+function scriptedBrain(deltas: string[], delayMs = 0, contexts: BrainContext[] = []): Brain {
+  return {
+    async *reply(_text, context) {
+      contexts.push(context);
+      for (const d of deltas) {
+        await sleep(delayMs, undefined, { signal: context.signal });
+        yield d;
+      }
+    },
+  };
+}
+
+// Fast pacing so tests don't play in real time.
+const fast = { frameMs: 2, startDelayMs: 0, tailMs: 0 };
+
+const label = (m: Received) =>
+  m.type === "tts"
+    ? `tts:${m.state}${m.state === "sentence_start" ? `:${m.text}` : ""}`
+    : m.type === "stt"
+      ? `stt:${m.text}`
+      : m.type === "llm"
+        ? `llm:${m.emotion}`
+        : m.type === "alert"
+          ? `alert:${m.message}`
+          : m.type;
+
+const isTts = (state: string) => (m: Received) => m.type === "tts" && m.state === state;
+
+describe("turnHandlers", () => {
+  let bridge: BridgeServer | undefined;
+  afterEach(async () => {
+    await bridge?.close();
+    bridge = undefined;
+  });
+
+  async function start(options: Partial<TurnPipelineOptions> & { vad?: boolean } = {}) {
+    bridge = createBridgeServer(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        publicHost: "127.0.0.1",
+        deviceToken: undefined,
+        allowedDevices: undefined,
+      },
+      createLogger("silent"),
+      {
+        onDevice: (conn) => {
+          const endpointer = options.vad
+            ? new Endpointer({ ...new EnergyVad().config, prerollMs: 300 })
+            : undefined;
+          new DeviceSession(
+            conn,
+            turnHandlers({
+              stt: stubStt(() => "hello BMO"),
+              tts: toneTts(),
+              brain: new EchoBrain(),
+              playback: fast,
+              ...(endpointer ? { endpointer } : {}),
+              ...options,
+            }),
+          );
+        },
+      },
+    );
+    const { port } = await bridge.listen();
+    return FakeDevice.connect({ url: `ws://127.0.0.1:${String(port)}/bmo/v1/` });
+  }
+
+  /** One push-to-talk utterance (manual mode ends it with listen stop). */
+  async function speak(device: FakeDevice) {
+    device.listenStart("manual");
+    await device.streamPcm(sine(220, 16000, 0.6), { paceMs: 0 });
+    device.listenStop();
+  }
+
+  it("runs a turn: transcript, thinking, then the echo spoken back", async () => {
+    const device = await start();
+    await speak(device);
+    await device.waitFor(isTts("stop"));
+    expect(device.messages.map(label)).toEqual([
+      "stt:hello BMO",
+      "llm:thinking",
+      "tts:start",
+      "tts:sentence_start:You said: hello BMO",
+      "tts:stop",
+    ]);
+    const { pcm, sampleRate } = device.downlinkPcm();
+    expect(pcm.length / sampleRate).toBeCloseTo(0.12, 1);
+    expect(power(pcm, 440, sampleRate)).toBeGreaterThan(10 * power(pcm, 880, sampleRate));
+    await device.close();
+  });
+
+  it("speaks a streamed multi-sentence reply in order", async () => {
+    const device = await start({
+      brain: scriptedBrain(["Sure! Let me ", "check. Okay, ", "found it.\n\n```\ncode\n```"], 5),
+    });
+    await speak(device);
+    await device.waitFor(isTts("stop"));
+    expect(device.messages.filter((m) => m.type === "tts").map(label)).toEqual([
+      "tts:start",
+      "tts:sentence_start:Sure!",
+      "tts:sentence_start:Let me check.",
+      "tts:sentence_start:Okay, found it.",
+      "tts:sentence_start:I'll skip reading out the code.",
+      "tts:stop",
+    ]);
+    await device.close();
+  });
+
+  it("ends a realtime turn with the endpointer and doesn't hear itself", async () => {
+    let turns = 0;
+    const device = await start({
+      vad: true,
+      stt: stubStt(() => `turn ${String(++turns)}`),
+      playback: { frameMs: 60, startDelayMs: 0, tailMs: 0 }, // real time: ~0.2 s of speech
+    });
+    device.listenStart("realtime");
+    const speech = utterance({ pre: 0.5, speech: 1, post: 1 });
+    const started = device.waitFor(isTts("start"));
+    await device.streamPcm(speech, { paceMs: 0 });
+    await started;
+    await device.streamPcm(speech, { paceMs: 0 }); // the mic stays live while BMO talks
+    await device.waitFor(isTts("stop"));
+    await sleep(50);
+    expect(device.messages.filter((m) => m.type === "stt").map(label)).toEqual(["stt:turn 1"]);
+
+    // Listening again after the reply.
+    await device.streamPcm(speech, { paceMs: 0 });
+    await device.waitFor((m) => m.type === "stt" && m.text === "turn 2");
+    await device.close();
+  });
+
+  it("drops an empty transcript and keeps listening", async () => {
+    let calls = 0;
+    const device = await start({ stt: stubStt(() => (++calls === 1 ? "" : "second")) });
+    await speak(device);
+    await speak(device);
+    await device.waitFor(isTts("stop"));
+    expect(device.messages.map(label).slice(0, 2)).toEqual(["stt:second", "llm:thinking"]);
+    await device.close();
+  });
+
+  /** Services that fail on their first call only. */
+  const failOnce = {
+    stt: (): Partial<TurnPipelineOptions> => {
+      let calls = 0;
+      return {
+        stt: stubStt(() => (++calls === 1 ? Promise.reject(new Error("refused")) : "hello BMO")),
+      };
+    },
+    brain: (): Partial<TurnPipelineOptions> => {
+      let calls = 0;
+      const echo = new EchoBrain();
+      return {
+        brain: {
+          async *reply(text) {
+            if (++calls === 1) {
+              await sleep(1);
+              throw new Error("copilot exploded");
+            }
+            yield* echo.reply(text);
+          },
+        },
+      };
+    },
+    tts: (): Partial<TurnPipelineOptions> => {
+      let calls = 0;
+      const ok = toneTts();
+      return {
+        tts: { synthesize: (t) => (++calls === 1 ? toneTts(true) : ok).synthesize(t) },
+      };
+    },
+  };
+
+  const echoTurn = [
+    "stt:hello BMO",
+    "llm:thinking",
+    "tts:start",
+    "tts:sentence_start:You said: hello BMO",
+    "tts:stop",
+  ];
+
+  it.each<[keyof typeof failOnce, string[]]>([
+    ["stt", ["alert:Speech-to-text isn't available"]],
+    ["brain", ["stt:hello BMO", "llm:thinking", "alert:I couldn't come up with an answer"]],
+    [
+      "tts",
+      [
+        "stt:hello BMO",
+        "llm:thinking",
+        "tts:start",
+        "tts:stop",
+        "alert:Text-to-speech isn't available",
+      ],
+    ],
+  ])("shows an alert when %s fails, then answers the next turn", async (stage, failedTurn) => {
+    const device = await start(failOnce[stage]());
+    await speak(device);
+    const alert = await device.waitFor((m) => m.type === "alert");
+    expect(alert).toMatchObject({ status: "Error", emotion: "sad" });
+    await sleep(30);
+    const since = device.mark();
+    await speak(device);
+    await device.waitFor(isTts("stop"), { since });
+    expect(device.messages.map(label)).toEqual([...failedTurn, ...echoTurn]);
+    await device.close();
+  });
+
+  it("stops the brain and alerts as soon as speech fails mid-reply", async () => {
+    const contexts: BrainContext[] = [];
+    const device = await start({
+      tts: toneTts(true),
+      brain: {
+        async *reply(_text, context) {
+          contexts.push(context);
+          yield "Hello there. ";
+          await sleep(5000, undefined, { signal: context.signal });
+          yield "Still writing.";
+        },
+      },
+    });
+    await speak(device);
+    await device.waitFor((m) => m.type === "alert", { timeoutMs: 1000 });
+    expect(contexts[0]?.signal.aborted).toBe(true);
+    expect(device.messages.map(label)).toEqual([
+      "stt:hello BMO",
+      "llm:thinking",
+      "tts:start",
+      "tts:stop",
+      "alert:Text-to-speech isn't available",
+    ]);
+    await device.close();
+  });
+
+  it("cancels the brain when the device aborts while thinking", async () => {
+    const contexts: BrainContext[] = [];
+    const device = await start({ brain: scriptedBrain(["Never said."], 5000, contexts) });
+    await speak(device);
+    await device.waitFor((m) => m.type === "llm");
+    device.abort();
+    await expect.poll(() => contexts[0]?.signal.aborted).toBe(true);
+    await sleep(30);
+    expect(device.messages.map(label)).toEqual(["stt:hello BMO", "llm:thinking"]);
+    await device.close();
+  });
+
+  it("stops speaking when the device aborts mid-reply", async () => {
+    const device = await start({
+      tts: {
+        synthesize: () =>
+          Promise.resolve({
+            pcm: sine(440, DOWNLINK_SAMPLE_RATE, 5),
+            sampleRate: DOWNLINK_SAMPLE_RATE,
+            elapsedMs: 1,
+          }),
+      },
+      playback: { startDelayMs: 0 }, // real time: 5 s
+    });
+    await speak(device);
+    await device.waitFor((m) => m.type === "tts" && m.state === "sentence_start");
+    const abortedAt = performance.now();
+    device.abort();
+    await device.waitFor(isTts("stop"), { timeoutMs: 500 });
+    expect(performance.now() - abortedAt).toBeLessThan(200);
+
+    // The next turn works.
+    await speak(device);
+    await expect
+      .poll(() => device.messages.filter((m) => m.type === "stt"), { timeout: 2000 })
+      .toHaveLength(2);
+    await device.close();
+  });
+});
+
+// Against real whisper-server and Piper (scripts/*-server.sh). Skipped unless both are running.
+const up = (url: string) =>
+  fetch(url, { signal: AbortSignal.timeout(500) }).then(
+    (r) => r.ok,
+    () => false,
+  );
+const sttUrl = process.env.STT_TEST_URL ?? "http://127.0.0.1:8080";
+const ttsUrl = process.env.TTS_TEST_URL ?? "http://127.0.0.1:5000";
+const servicesUp = (await up(sttUrl)) && (await up(`${ttsUrl}/voices`));
+
+describe.skipIf(!servicesUp)("echo turn with real speech services", () => {
+  let bridge: BridgeServer | undefined;
+  afterEach(async () => {
+    await bridge?.close();
+  });
+
+  it("hears the JFK clip and says it back", async () => {
+    const stt = new WhisperServerStt({ url: sttUrl });
+    bridge = createBridgeServer(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        publicHost: "127.0.0.1",
+        deviceToken: undefined,
+        allowedDevices: undefined,
+      },
+      createLogger("silent"),
+      {
+        onDevice: (conn) => {
+          new DeviceSession(
+            conn,
+            turnHandlers({
+              stt,
+              tts: new PiperHttpTts({ url: ttsUrl }),
+              brain: new EchoBrain(),
+              playback: { frameMs: 5, startDelayMs: 0 },
+            }),
+          );
+        },
+      },
+    );
+    const { port } = await bridge.listen();
+    const device = await FakeDevice.connect({ url: `ws://127.0.0.1:${String(port)}/bmo/v1/` });
+    const { pcm } = wavToPcm(readFileSync(new URL("fixtures/jfk-5s.wav", import.meta.url)));
+
+    device.listenStart("manual");
+    await device.streamPcm(pcm, { paceMs: 0 });
+    device.listenStop();
+    const heard = await device.waitFor((m) => m.type === "stt", { timeoutMs: 10_000 });
+    expect(heard.type === "stt" && heard.text.toLowerCase()).toMatch(/fellow america/);
+    await device.waitFor(isTts("stop"), { timeoutMs: 15_000 });
+
+    // What BMO said, transcribed again.
+    const spoken = device.downlinkPcm();
+    const { text } = await stt.transcribe(spoken.pcm, spoken.sampleRate);
+    expect(text.toLowerCase()).toMatch(/you said.*fellow america/);
+    await device.close();
+  });
+});

@@ -4,8 +4,10 @@ import { Endpointer } from "./endpointer.js";
 import { createLogger } from "./logger.js";
 import { loopbackHandlers } from "./loopback.js";
 import { SessionRecorder } from "./recorder.js";
+import { EchoBrain } from "./brain.js";
 import { WhisperServerStt } from "./speech/stt.js";
-import { transcribeHandlers } from "./transcribe.js";
+import { PiperHttpTts } from "./speech/tts.js";
+import { turnHandlers } from "./turn.js";
 import { DOWNLINK_AUDIO } from "./device-socket.js";
 import { createBridgeServer } from "./server.js";
 import { DeviceSession } from "./session.js";
@@ -33,17 +35,33 @@ if (!config.deviceToken) {
 }
 
 const stt = new WhisperServerStt({ url: config.sttUrl, timeoutMs: config.sttTimeoutMs });
+const tts = new PiperHttpTts({
+  url: config.ttsUrl,
+  timeoutMs: config.ttsTimeoutMs,
+  ...(config.ttsVoice ? { voice: config.ttsVoice } : {}),
+});
+// Until Copilot is wired in (#36), BMO repeats what it heard.
+const brain = new EchoBrain();
+
+const warnIfDown = (url: string, what: string, script: string) =>
+  fetch(url, { signal: AbortSignal.timeout(2000) }).then(
+    () => undefined,
+    (err: unknown) => {
+      logger.warn({ err, url }, `${what} server not reachable (start it with ${script})`);
+    },
+  );
 if (!config.loopback) {
-  await fetch(config.sttUrl, { signal: AbortSignal.timeout(2000) }).catch((err: unknown) => {
-    logger.warn(
-      { err, sttUrl: config.sttUrl },
-      "speech-to-text server not reachable (start it with scripts/whisper-server.sh)",
-    );
-  });
+  await Promise.all([
+    warnIfDown(config.sttUrl, "speech-to-text", "scripts/whisper-server.sh"),
+    warnIfDown(
+      new URL("voices", `${config.ttsUrl}/`).href,
+      "text-to-speech",
+      "scripts/piper-server.sh",
+    ),
+  ]);
 }
 
-// Until the turn pipeline exists (#31) utterances are transcribed and shown on the device, or with
-// LOOPBACK=1 played straight back.
+// LOOPBACK=1 plays each utterance straight back instead of answering it.
 const bridge = createBridgeServer(config, logger, {
   onDevice: (conn) => {
     const { recordDir } = config;
@@ -58,15 +76,14 @@ const bridge = createBridgeServer(config, logger, {
         })
       : undefined;
     const endpointer = new Endpointer(config.endpointer);
-    new DeviceSession(
-      conn,
-      {
-        ...(config.loopback ? loopbackHandlers({ endpointer }) : transcribeHandlers({ stt })),
-        onListenStart: endpointer.onListenStart,
-        onAudioFrame: endpointer.onAudioFrame,
-      },
-      tap ? { tap } : {},
-    );
+    const handlers = config.loopback
+      ? {
+          ...loopbackHandlers({ endpointer }),
+          onListenStart: endpointer.onListenStart,
+          onAudioFrame: endpointer.onAudioFrame,
+        }
+      : turnHandlers({ stt, tts, brain, endpointer });
+    new DeviceSession(conn, handlers, tap ? { tap } : {});
   },
 });
 const addr = await bridge.listen();

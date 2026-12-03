@@ -79,15 +79,18 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   cmake -S firmware/tools/face-preview -B /tmp/face-preview && cmake --build /tmp/face-preview -j
   /tmp/face-preview/face-preview /tmp/face            # every state, plus sheet.png
   /tmp/face-preview/face-preview /tmp/face neutral    # or just the ones named
-  /tmp/face-preview/face-preview --idle /tmp/face 60 7   # idle motion: 60 s, random seed 7
+  /tmp/face-preview/face-preview /tmp/face --status "Running command" thinking   # with the chip
+  /tmp/face-preview/face-preview --motion /tmp/face thinking 60 7   # motion: 60 s, random seed 7
   ```
 
   It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
-  contact sheet. Compare them with the mockups in [docs/face/](../docs/face/). `--idle` runs the idle
-  motion (`bmo_motion.cc`: blinks, glances, bob) on the device's 33 ms frame timer and writes
-  `idle.csv` (lid, look and offset per frame, and whether it was redrawn), filmstrips of the first blink
-  and glance (`blink.png`, `glance.png`), and prints the counts and the share of frames redrawn
-  (about 16 %).
+  contact sheet. Compare them with the mockups in [docs/face/](../docs/face/). `--status` adds the
+  status chip (in Montserrat 30, standing in for the board's Noto Sans 30). `--motion` runs a state's
+  motion (`bmo_motion.cc`: blinks, glances and bob for `neutral`, dart and dots for `thinking`) on the
+  device's 33 ms frame timer and writes `<state>.csv` (lid, look, offset and dots per frame, and
+  whether it was redrawn) and filmstrips of the first 1.4 s and of the first blink and glance
+  (`start.png`, `blink.png`, `glance.png`). It prints the counts and the share of frames redrawn
+  (about 16 % for `neutral`, all of them for `thinking`).
 - Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
   (written at offset 0x0).
 - `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it

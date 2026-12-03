@@ -48,6 +48,19 @@ cd bridge && mise exec -- npm ci && mise exec -- npm run dev
 
 See [bridge/README.md](../bridge/README.md) for scripts and configuration.
 
+### Copilot SDK
+
+The bridge talks to Copilot through `@github/copilot-sdk`, which bundles its own Copilot CLI runtime.
+See [copilot-sdk-notes.md](copilot-sdk-notes.md#setup) for details.
+
+- **Ubuntu 26.10 ships OpenSSL 4.** The runtime needs OpenSSL 3, so install
+  `sudo apt install libssl3t64`. Without it, authentication fails with "Not authenticated".
+- **Authentication:** a headless machine has no keychain for the CLI's `/login`, so give the bridge
+  a token: `export COPILOT_GITHUB_TOKEN=$(gh auth token)`. The account needs a Copilot seat.
+- **Running from inside a Copilot CLI terminal:** unset `COPILOT_CLI_PATH` first
+  (`env -u COPILOT_CLI_PATH …`). Otherwise the SDK uses that CLI and fails with "SDK protocol version
+  mismatch".
+
 ### Speech services
 
 The bridge needs a local STT server and a local TTS server. Install and run them with the scripts in

@@ -220,6 +220,21 @@ arrives, or after `--timeout` seconds, any reply audio is saved to `reply.wav` (
 The fake device uses `Device-Id` `02:b0:00:00:00:01`. Add it to `ALLOWED_DEVICES` if that is set,
 or pass `--device-id`.
 
+### Copilot SDK spike
+
+`scripts/copilot-spike.ts` sends prompts to Copilot through `@github/copilot-sdk` and prints every
+session event with its time since the prompt, to measure latency and check behaviour. The findings
+and the setup it needs (OpenSSL 3, a token, no inherited `COPILOT_CLI_PATH`) are in
+[docs/copilot-sdk-notes.md](../docs/copilot-sdk-notes.md).
+
+```sh
+export COPILOT_GITHUB_TOKEN=$(gh auth token)
+npm run copilot-spike -- --no-mcp "Say hi in three words." "Now say bye."
+npm run copilot-spike -- --abort-after 2000 --permissions reject "Create note.txt saying hi."
+```
+
+Each prompt is a billed Copilot request.
+
 ### Session recordings
 
 Set `RECORD_DIR` to save each session's audio for debugging. When a session closes, the bridge writes
@@ -243,16 +258,17 @@ npm run dev            # watch mode with pretty logs
 curl http://localhost:8000/healthz
 ```
 
-| Script                            | What it does                                                                  |
-| --------------------------------- | ----------------------------------------------------------------------------- |
-| `npm run dev`                     | Run `src/main.ts` with tsx in watch mode, logs piped through pino-pretty      |
-| `npm run build`                   | Compile to `dist/`                                                            |
-| `npm start`                       | Run the compiled `dist/main.js`                                               |
-| `npm run fake-device -- --wav f`  | Play a WAV to the bridge as the board would (see [Fake device](#fake-device)) |
-| `npm test`                        | Run vitest once (`npm run test:watch` to watch)                               |
-| `npm run typecheck`               | `tsc --noEmit` over src and tests                                             |
-| `npm run lint`                    | ESLint (typescript-eslint strict, type-checked)                               |
-| `npm run format` / `format:check` | Prettier                                                                      |
+| Script                            | What it does                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm run dev`                     | Run `src/main.ts` with tsx in watch mode, logs piped through pino-pretty                          |
+| `npm run build`                   | Compile to `dist/`                                                                                |
+| `npm start`                       | Run the compiled `dist/main.js`                                                                   |
+| `npm run fake-device -- --wav f`  | Play a WAV to the bridge as the board would (see [Fake device](#fake-device))                     |
+| `npm run copilot-spike -- "hi"`   | Talk to Copilot through the SDK and log every event (see [Copilot SDK spike](#copilot-sdk-spike)) |
+| `npm test`                        | Run vitest once (`npm run test:watch` to watch)                                                   |
+| `npm run typecheck`               | `tsc --noEmit` over src and tests                                                                 |
+| `npm run lint`                    | ESLint (typescript-eslint strict, type-checked)                                                   |
+| `npm run format` / `format:check` | Prettier                                                                                          |
 
 ## Configuration
 

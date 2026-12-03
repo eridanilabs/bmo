@@ -2,7 +2,7 @@ import { OpusDecoder, type OpusSampleRate } from "./audio/opus.js";
 import type { Brain } from "./brain.js";
 import type { Endpointer } from "./endpointer.js";
 import type { PlaybackOptions } from "./playback.js";
-import type { ServerMessage } from "./protocol.js";
+import type { Emotion, ServerMessage } from "./protocol.js";
 import { SpeechQueue } from "./speech-queue.js";
 import { SentenceChunker } from "./speech/chunker.js";
 import type { SpeechToText } from "./speech/stt.js";
@@ -43,7 +43,11 @@ class StageError extends Error {
  * Session handlers for a full conversational turn: utterance → STT → `stt` message → brain →
  * sentences → TTS → device, driven by a `TurnStateMachine` per session.
  *
- * - Entering `thinking` sends `{"type":"llm","emotion":"thinking"}`.
+ * - The face: entering `thinking` sends `{"type":"llm","emotion":"thinking"}`. A brain status
+ *   (Copilot started a tool) sends `thinking` again with that `status` caption, and the face stays
+ *   `thinking` until the brain writes more text: sentences spoken meanwhile, like "Let me run the
+ *   tests.", keep it. Otherwise a sentence starting to play switches it to `happy`. The firmware
+ *   itself returns to `neutral` when the reply ends.
  * - The device's `abort`, a new `listen start` mid-turn, or the session closing cancel STT, the
  *   brain and playback.
  * - Failures show an alert on the device and end the turn.
@@ -59,6 +63,15 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
     turn = undefined;
   };
 
+  /** The emotion last sent. */
+  let face: Emotion | undefined;
+  /** The brain reported a status and hasn't written text since. */
+  let working = false;
+  const showFace = (session: DeviceSession, emotion: Emotion, status?: string) => {
+    face = emotion;
+    session.send({ type: "llm", emotion, ...(status ? { status } : {}) });
+  };
+
   const machineFor = (session: DeviceSession) => {
     machine ??= new TurnStateMachine({
       logger: session.logger,
@@ -71,7 +84,10 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
 
   const onTransition = (session: DeviceSession, t: TurnTransition) => {
     session.logger.info({ from: t.from, to: t.to, event: t.event.type, turn: t.turn }, "turn");
-    if (t.to === "thinking") session.send({ type: "llm", emotion: "thinking" });
+    if (t.to === "thinking") {
+      working = false;
+      showFace(session, "thinking");
+    }
     if (BUSY_STATES.has(t.to)) {
       endpointer?.pause();
     } else {
@@ -120,7 +136,9 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
         ...(options.playback ? { playback: options.playback } : {}),
         onSentence: (sentence, index) => {
           session.logger.info({ index, text: sentence }, "turn: speaking");
-          if (index === 0 && live()) m.dispatch({ type: "reply_start" });
+          if (!live()) return;
+          if (index === 0) m.dispatch({ type: "reply_start" });
+          if (face === "thinking" && !working) showFace(session, "happy");
         },
         // Don't wait for the brain to finish before telling the user.
         onError: (err) => {
@@ -132,13 +150,22 @@ export function turnHandlers(options: TurnPipelineOptions): SessionHandlers {
       const started = performance.now();
       let firstDeltaMs: number | undefined;
       try {
-        for await (const delta of options.brain.reply(text, {
+        for await (const output of options.brain.reply(text, {
           signal,
           deviceId: session.deviceId,
         })) {
           if (!live()) break;
+          if (typeof output !== "string") {
+            session.logger.info({ status: output.status }, "turn: working");
+            working = true;
+            showFace(session, "thinking", output.status);
+            // The brain paused: speak what it said so far rather than wait for its next text.
+            for (const sentence of chunker.push("\n")) queue.push(sentence);
+            continue;
+          }
           firstDeltaMs ??= performance.now() - started;
-          for (const sentence of chunker.push(delta)) queue.push(sentence);
+          if (output.trim()) working = false;
+          for (const sentence of chunker.push(output)) queue.push(sentence);
         }
       } catch (err) {
         if (!live()) return;

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
 import { EnergyVad } from "../src/audio/vad.js";
 import { wavToPcm } from "../src/audio/wav.js";
-import { EchoBrain, type Brain, type BrainContext } from "../src/brain.js";
+import { EchoBrain, type Brain, type BrainContext, type BrainOutput } from "../src/brain.js";
 import { CopilotBrain } from "../src/copilot/brain.js";
 import { Endpointer } from "../src/endpointer.js";
 import { FakeDevice, type Received } from "../src/fake-device.js";
@@ -40,7 +40,7 @@ const toneTts = (fail = false): TextToSpeech => ({
 });
 
 /** A brain that streams `deltas`, waiting `delayMs` before each, and records its contexts. */
-function scriptedBrain(deltas: string[], delayMs = 0, contexts: BrainContext[] = []): Brain {
+function scriptedBrain(deltas: BrainOutput[], delayMs = 0, contexts: BrainContext[] = []): Brain {
   return {
     async *reply(_text, context) {
       contexts.push(context);
@@ -61,7 +61,7 @@ const label = (m: Received) =>
     : m.type === "stt"
       ? `stt:${m.text}`
       : m.type === "llm"
-        ? `llm:${m.emotion}`
+        ? `llm:${m.emotion}${m.status ? `:${m.status}` : ""}`
         : m.type === "alert"
           ? `alert:${m.message}`
           : m.type;
@@ -124,6 +124,7 @@ describe("turnHandlers", () => {
       "llm:thinking",
       "tts:start",
       "tts:sentence_start:You said: hello BMO",
+      "llm:happy",
       "tts:stop",
     ]);
     const { pcm, sampleRate } = device.downlinkPcm();
@@ -149,13 +150,37 @@ describe("turnHandlers", () => {
     await device.close();
   });
 
+  it("looks busy while the brain works between sentences, and happy while it talks", async () => {
+    const device = await start({
+      brain: scriptedBrain(["Hi there.\n", { status: "Finding files" }, "Found two."], 60),
+    });
+    await speak(device);
+    await device.waitFor(isTts("stop"));
+    expect(device.messages.map(label)).toEqual([
+      "stt:hello BMO",
+      "llm:thinking",
+      "tts:start",
+      "tts:sentence_start:Hi there.",
+      "llm:happy",
+      "llm:thinking:Finding files",
+      "tts:sentence_start:Found two.",
+      "llm:happy",
+      "tts:stop",
+    ]);
+    await device.close();
+  });
+
   it("speaks Copilot's preamble while it works, then its answer", async () => {
     const copilot = new FakeCopilotSession();
     copilot.onSend = () => {
       copilot.delta("Sure, let me run ");
       copilot.delta("the tests.");
       copilot.message("Sure, let me run the tests.");
-      copilot.emit("tool.execution_start", { toolName: "bash", arguments: {} });
+      copilot.emit("tool.execution_start", {
+        toolName: "bash",
+        toolTitle: "Running command",
+        arguments: {},
+      });
     };
     const sessions = { get: () => Promise.resolve(copilot.session), drop: () => undefined };
     const device = await start({
@@ -172,12 +197,15 @@ describe("turnHandlers", () => {
     expect(device.messages.some(isTts("stop"))).toBe(false);
     copilot.reply("All six ", "tests pass.");
     await device.waitFor(isTts("stop"));
-    expect(device.messages.map(label)).toEqual([
+    // BMO looks busy while it says what it's doing, and cheers up for the answer. (When `tts start`
+    // goes out relative to the status depends on timing.)
+    expect(device.messages.map(label).filter((l) => l !== "tts:start")).toEqual([
       "stt:hello BMO",
       "llm:thinking",
-      "tts:start",
+      "llm:thinking:Running command",
       "tts:sentence_start:Sure, let me run the tests.",
       "tts:sentence_start:All six tests pass.",
+      "llm:happy",
       "tts:stop",
     ]);
     expect(copilot.sent).toEqual(["hello BMO"]);
@@ -274,6 +302,7 @@ describe("turnHandlers", () => {
     "llm:thinking",
     "tts:start",
     "tts:sentence_start:You said: hello BMO",
+    "llm:happy",
     "tts:stop",
   ];
 

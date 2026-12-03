@@ -7,6 +7,36 @@ import { z } from "zod";
 import type { Logger } from "./logger.js";
 
 const sessionId = z.string().optional();
+
+/**
+ * The emotion names the firmware knows (`noto_emoji` in xiaozhi-fonts, which `SetEmotion` falls back
+ * to). Any other name shows nothing, so the bridge only sends these; the BMO face (#46) draws one
+ * expression per name.
+ */
+export const EMOTIONS = [
+  "neutral",
+  "happy",
+  "laughing",
+  "funny",
+  "sad",
+  "angry",
+  "crying",
+  "loving",
+  "embarrassed",
+  "surprised",
+  "shocked",
+  "thinking",
+  "winking",
+  "cool",
+  "relaxed",
+  "delicious",
+  "kissy",
+  "confident",
+  "sleepy",
+  "silly",
+  "confused",
+] as const;
+export type Emotion = (typeof EMOTIONS)[number];
 const jsonObject = z.record(z.string(), z.unknown());
 
 export const audioParamsSchema = z.object({
@@ -82,9 +112,13 @@ export const sttSchema = z.object({
 export const llmSchema = z.object({
   session_id: sessionId,
   type: z.literal("llm"),
-  /** Emotion name the device shows (e.g. "neutral", "happy", "thinking"). */
-  emotion: z.string().min(1),
+  emotion: z.enum(EMOTIONS),
   text: z.string().optional(),
+  /**
+   * BMO extension: a short caption for what Copilot is doing ("Finding files"), sent with
+   * `thinking` while it works. Stock firmware ignores it; the BMO face shows it (#53).
+   */
+  status: z.string().optional(),
 });
 
 export const ttsSchema = z.discriminatedUnion("state", [
@@ -102,7 +136,7 @@ export const alertSchema = z.object({
   type: z.literal("alert"),
   status: z.string(),
   message: z.string(),
-  emotion: z.string(),
+  emotion: z.enum(EMOTIONS),
 });
 
 export const systemSchema = z.object({

@@ -96,9 +96,17 @@ pipeline reacts to its transitions.
    `{"type":"stt","text":…}`, which the firmware shows as the user's line. Empty transcripts are
    dropped and BMO keeps listening.
 2. The device gets `{"type":"llm","emotion":"thinking"}` and the text goes to the brain
-   (`src/brain.ts`), which streams a Markdown reply.
+   (`src/brain.ts`), which streams a Markdown reply, with status updates (e.g. Copilot started a
+   tool) in between.
 3. Each delta goes through the `SentenceChunker` into a `SpeechQueue`, so BMO starts speaking after
    the first sentence while the brain is still writing.
+
+The face follows the reply: a status sends `thinking` again with a short caption,
+`{"type":"llm","emotion":"thinking","status":"Finding files"}`, and the face stays `thinking` until
+the brain writes more text, so a preamble like "Let me run the tests." is spoken with the busy
+face. Otherwise a sentence starting to play switches it to `happy`. The firmware returns to
+`neutral` by itself when the reply ends. Emotion names are limited to the firmware's set
+(`EMOTIONS` in `src/protocol.ts`). See [docs/protocol-mapping.md](../docs/protocol-mapping.md#event-mapping).
 
 In auto/realtime mode the endpointer is paused from the end of the utterance until the reply has
 played, so BMO doesn't hear itself (barge-in is #41). The device's `abort`, a new `listen start` or
@@ -116,6 +124,9 @@ transcript to the device's Copilot session and streams the reply:
 - The device's `abort` (or a new utterance) aborts Copilot's work, and the next prompt waits for
   that reply to settle first.
 - Only the main agent is spoken; sub-agents' messages (e.g. an explore agent's notes) are skipped.
+- Each tool Copilot starts becomes a status with the runtime's title for it ("Finding files",
+  "Running command"; `src/copilot/tool-status.ts`), as does an `assistant.intent`. Bookkeeping
+  tools like `report_intent` are skipped.
 - A Copilot error fails the turn (sad alert). So does a failed send or the runtime going away
   (`client.ping()` every 5 s during a reply), which also drop the cached session so the next turn
   reconnects and restarts the runtime.

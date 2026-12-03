@@ -229,7 +229,7 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         std::perror(csv_path.c_str());
         return 1;
     }
-    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_y,dots,level,changed\n");
+    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_x,offset_y,dots,level,mark_dy,mark_angle,changed\n");
 
     std::vector<bmo::Face> frames;
     std::vector<uint32_t> times;
@@ -244,8 +244,9 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         shown = f;
         frames.push_back(f);
         times.push_back(t);
-        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%d\n", t, f.left.lid, f.look_x,
-                     f.look_y, f.offset_y, f.dots, f.level, changed ? 1 : 0);
+        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%.0f,%.0f,%d\n", t, f.left.lid,
+                     f.look_x, f.look_y, f.offset_x, f.offset_y, f.dots, f.level, f.mark_dy,
+                     f.mark_angle, changed ? 1 : 0);
     }
     std::fclose(csv);
     std::printf("wrote %s\n", csv_path.c_str());
@@ -312,11 +313,12 @@ int main(int argc, char** argv) {
     const bool motion = argc >= 2 && std::strcmp(argv[1], "--motion") == 0;
     if (argc < 2 || (motion && argc < 3)) {
         std::fprintf(stderr,
-                     "usage: %s <out-dir> [--status <text>] [state...]\n"
+                     "usage: %s <out-dir> [--status <text> | --alert <text>] [state...]\n"
                      "       %s --motion <out-dir> [state=neutral] [seconds=30] [seed=1]\n"
                      "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png, with\n"
-                     "the status chip if given; or, with --motion, runs the state's motion and\n"
-                     "writes <state>.csv and filmstrips: start.png, blink.png, glance.png.\n"
+                     "the status chip if given (--alert: red); or, with --motion, runs the state's\n"
+                     "motion and writes <state>.csv and filmstrips: start.png, blink.png,\n"
+                     "glance.png.\n"
                      "listening gets a made-up mic level; heard nods over thinking at 300 ms.\n",
                      argv[0], argv[0]);
         return 2;
@@ -332,6 +334,8 @@ int main(int argc, char** argv) {
     for (int i = 2; i < argc; i++) {
         if (std::strcmp(argv[i], "--status") == 0 && i + 1 < argc) {
             chip.Show(argv[++i]);
+        } else if (std::strcmp(argv[i], "--alert") == 0 && i + 1 < argc) {
+            chip.Show(argv[++i], true);
         } else {
             names.push_back(argv[i]);
         }

@@ -65,7 +65,7 @@ ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
 | Copilot turn finished (idle event) and audio drained | Send `{"type":"tts","state":"stop"}`. No closing emotion: the firmware sets `neutral` itself on entering listening or idle | Return to **Idle** (blinking) or **Listening** if in continuous mode |
 | Copilot permission request (run command, write file, …) | The permission policy (`PERMISSIONS_*`) allows it (reads), declines it (deny rules, unlisted kinds), or asks: speak "Can I run X? Say yes or no.", send `tts stop` to open the mic, map the next utterance's yes/no (or a timeout, a no) to the permission callback, then acknowledge ("Okay." / "Okay, I won't.") | **Questioning** face: `llm` emotion `confused` with status "Yes or no?" |
 | Device sends `{"type":"abort"}` (tap while speaking; wake word, with `"reason":"wake_word_detected"`), or the user talks over the reply (bridge-side barge-in, realtime mode, `BARGE_IN=1`) | Cancel the in-flight Copilot turn (`session.abort()`), stop synthesis and send `{"type":"tts","state":"stop"}` if playback had started. After barge-in, what the user said becomes the next utterance | Back to **Listening** (idle in manual mode). The firmware stays in speaking until `tts stop` |
-| Error (STT failed, Copilot error, disconnect) | Send `{"type":"alert","status":"…","message":"…","emotion":"sad"}` | **Confused / sad** face with short message |
+| Error (STT failed, Copilot error, disconnect) | Send `{"type":"alert","status":"…","message":"…","emotion":"sad"}` | **Sad** face, the status in a red chip, the message as text |
 
 ## Design notes
 
@@ -76,8 +76,9 @@ ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
   xiaozhi-fonts: `neutral`, `happy`, `laughing`, `funny`, `sad`, `angry`, `crying`, `loving`,
   `embarrassed`, `surprised`, `shocked`, `thinking`, `winking`, `cool`, `relaxed`, `delicious`,
   `kissy`, `confident`, `sleepy`, `silly`, `confused`); any other name shows nothing. The bridge's
-  `llm` and `alert` schemas only accept these (`EMOTIONS` in `bridge/src/protocol.ts`), and our BMO
-  theme supplies an animation for each. The device's speaking state doesn't change the emotion, so
+  `llm` and `alert` schemas only accept these (`EMOTIONS` in `bridge/src/protocol.ts`), and the BMO
+  face maps each to one of its states (`confused` → questioning; see the Emotion mapping in
+  [face-design.md](face-design.md)). The device's speaking state doesn't change the emotion, so
   the bridge switches from `thinking` to `happy` itself when BMO starts talking.
 - **Spoken-friendly answers:** the Copilot session gets a system message asking for short, conversational
   replies, with code summarized rather than read aloud. The full text is still available on the host

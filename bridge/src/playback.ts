@@ -4,6 +4,16 @@ import type { DeviceSession } from "./session.js";
 
 export type PlaybackTarget = Pick<DeviceSession, "send" | "sendAudio" | "isOpen">;
 
+/** Text shown on the device when the packets after it start playing. */
+export interface SentenceMark {
+  readonly text: string;
+  /** Passed back to `onSentence`, e.g. the sentence's position in a reply. */
+  readonly index?: number;
+}
+
+/** An Opus packet or a sentence mark. */
+export type PlaybackItem = Buffer | SentenceMark;
+
 export interface PlaybackOptions {
   /** Shown on the device's screen with `tts sentence_start`. */
   text?: string;
@@ -22,6 +32,8 @@ export interface PlaybackOptions {
   startDelayMs?: number;
   /** Extra wait after the audio should have finished before `tts stop`. Default 150 ms. */
   tailMs?: number;
+  /** Called as each sentence's `sentence_start` is sent (when its audio starts playing). */
+  onSentence?: (sentence: SentenceMark) => void;
   signal?: AbortSignal;
 }
 
@@ -32,12 +44,13 @@ export type PlaybackResult = "done" | "aborted" | "closed";
  * paced to the device's playback rate, then `tts stop` once they have been heard. `tts stop`
  * moves the device on to listening or idle, so sending it early would cut the audio off.
  *
- * `packets` may be async (streaming TTS): if it can't keep up, frames go out as soon as they arrive.
- * On abort, sends `tts stop` straight away.
+ * `items` may be async (streaming TTS): if it can't keep up, frames go out as soon as they arrive.
+ * A `{text}` item sends `sentence_start` when the audio queued before it has played, so the text on
+ * screen follows the speech. On abort, sends `tts stop` straight away.
  */
 export async function playOpus(
   target: PlaybackTarget,
-  packets: Iterable<Buffer> | AsyncIterable<Buffer>,
+  items: Iterable<PlaybackItem> | AsyncIterable<PlaybackItem>,
   options: PlaybackOptions = {},
 ): Promise<PlaybackResult> {
   const frameMs = options.frameMs ?? FRAME_DURATION_MS;
@@ -47,6 +60,23 @@ export async function playOpus(
   const aborted = () => signal?.aborted === true;
   const closed = () => !target.isOpen;
 
+  const captions = new Set<NodeJS.Timeout>();
+  const caption = (sentence: SentenceMark, delayMs: number) => {
+    const show = () => {
+      if (!target.isOpen) return;
+      target.send({ type: "tts", state: "sentence_start", text: sentence.text });
+      options.onSentence?.(sentence);
+    };
+    if (delayMs <= 0) {
+      show();
+      return;
+    }
+    const timer = setTimeout(() => {
+      captions.delete(timer);
+      show();
+    }, delayMs);
+    captions.add(timer);
+  };
   const stop = (result: PlaybackResult): PlaybackResult => {
     if (target.isOpen) target.send({ type: "tts", state: "stop" });
     return result;
@@ -58,25 +88,32 @@ export async function playOpus(
   if (!target.isOpen) return "closed";
   if (aborted()) return "aborted";
   target.send({ type: "tts", state: "start" });
-  if (options.text) target.send({ type: "tts", state: "sentence_start", text: options.text });
+  if (options.text) caption({ text: options.text }, 0);
 
   try {
     await wait(options.startDelayMs ?? 100);
     // When the device will have played everything sent so far, assuming it starts on arrival.
     let playedUntil = performance.now();
-    for await (const packet of packets) {
+    for await (const item of items) {
       if (aborted()) return stop("aborted");
+      if (!Buffer.isBuffer(item)) {
+        caption(item, playedUntil - performance.now());
+        continue;
+      }
       await wait(playedUntil - ahead - performance.now());
       if (closed()) return "closed";
-      target.sendAudio(packet);
+      target.sendAudio(item);
       playedUntil = Math.max(playedUntil, performance.now()) + frameMs;
     }
+    if (aborted()) return stop("aborted");
     await wait(playedUntil - performance.now() + (options.tailMs ?? 150));
   } catch (err) {
     if (aborted()) return stop("aborted");
     // e.g. TTS failed mid-stream: don't leave the device stuck in the speaking state.
     stop("done");
     throw err;
+  } finally {
+    for (const timer of captions) clearTimeout(timer);
   }
   if (closed()) return "closed";
   return stop("done");

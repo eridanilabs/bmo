@@ -48,7 +48,7 @@ subtitles.
 | Mouth           | Centre (240, 270). Neutral: smile arc 96 wide, sagitta 12, stroke 9, round caps              |
 | Overlay         | Thinking dots at y 332 (26 px apart, r 7); mic level bars at y 336; "?" and "z" at top right of the face (≈ 370, 90–140) |
 | Status chip     | Top centre from y 24, pill, one line, width fits the text (max 432, then "..."). On the board it uses the board's 30 px text font, so it's 40 px tall |
-| Subtitle band   | y 380–456, x 24–456, radius 18, up to two lines of 24 px text, centred                     |
+| Subtitle band   | x 24–456, bottom at y 456, radius 18, up to two lines of text, centred. Grows upward to fit: about y 360–456 for two lines in the board's 30 px font (the mockups have 24 px text in y 380–456) |
 | Cheeks          | Ellipses 44 × 24 centred 97 px either side of centre, y 242                                |
 
 The face is drawn in one group so a whole-face offset (nod, bob) moves eyes, brows, mouth and
@@ -104,7 +104,7 @@ The face is built in layers, each fed by something the firmware already knows:
 | Mouth when talking | The **playback level** (#56) while the device state is *speaking* and audio is playing |
 | Overlay       | The **device state** (listening → level bars, connecting → dots) and the emotion (thinking → dots, confused → "?", sleepy → z) |
 | Status chip   | The bridge's `status` on `llm` messages, and alert status. Hidden when there's no status |
-| Subtitle band | `SetChatMessage`: the user's transcript (`stt`) and the sentence being spoken        |
+| Subtitle band | `SetChatMessage`: the user's transcript (`stt`), the sentence being spoken and the firmware's messages (alerts, setup, upgrades) |
 | Transient     | **Heard**: the user's transcript arriving (`SetChatMessage("user", …)`) plays once over whatever is showing |
 
 When several things apply, the higher row wins:
@@ -191,10 +191,10 @@ The bridge uses five of these today (`neutral` via the firmware, `thinking`, `ha
 In the firmware this table is `bmo::PresetFor` (#54): a preset's own name, else an alias (`confused`
 → questioning, `laughing`/`funny`/`relaxed`/`confident` → happy, `shocked` → surprised, `kissy` →
 loving, `delicious` → silly, `warning`/`cancel`/`cloud_off` → error, `download`/`cloud_download` →
-thinking, which is the upgrading face without its subtitle), else idle. Still to come: half-closed
-eyes for `relaxed`/`confident`, the bounce for `laughing` and the shake for `shocked`, the
-embarrassed and cool presets, and the Wi-Fi setup and activation layouts (`gear`, `link`), so
-those show the nearest preset or idle for now.
+thinking, which is the upgrading face without its subtitle), else idle. `gear` and `link` show the
+idle face in the Wi-Fi setup layout (#58). Still to come: half-closed eyes for
+`relaxed`/`confident`, the bounce for `laughing` and the shake for `shocked`, and the embarrassed
+and cool presets, so those show the nearest preset for now.
 
 ## Lip-sync
 
@@ -226,14 +226,31 @@ starting values above stand (#57 is waiting on that).
 
 - The subtitle band shows the user's transcript (in `INK` at 70 % opacity) until the reply starts,
   then the sentence being spoken. Up to two lines, word-wrapped, ellipsis on overflow (Piper speaks
-  one sentence at a time, so it fits). Hidden in idle (#58).
+  one sentence at a time, so it fits). Empty in idle, apart from alerts and the start-up hint (#58).
+- How it's built (#58): `bmo::SubtitleBand` (`bmo_face.cc`, shared with the preview) is an
+  `lv_label` in `BAND` with `INK` text, 432 px wide with its bottom at y 456, as tall as the wrapped
+  text up to two lines; longer text ends in "..." (LVGL's dots mode). The board's text font is
+  Noto Sans 30, not the mockups' 24 px, so two lines reach up to about y 360, still clear of the
+  open mouth and the thinking dots (y 340). `BmoDisplay` hides the stock bottom bar and sends every
+  `SetChatMessage` to the band: `user` (the transcript, at 70 % opacity), `assistant` (the sentence
+  being spoken) and `system` (an alert's message, upgrade progress, the setup text); empty text
+  clears it, as do `ClearChatMessages` and `RemoveChatMessage` with the same text. Going idle
+  clears it (the firmware's idle handler calls `ClearChatMessages`), except while an alert is up, so
+  its message stays; the start-up wake word hint then shows for 5 s. The band also
+  clears when the device starts listening, so BMO's last sentence doesn't linger. The firmware's
+  version line at start-up (a `system` message while starting, with no alert chip) is dropped, so
+  the wake-up face has the screen to itself. An asset pack's `hide_subtitle` hides the band.
+- Wi-Fi setup and activation (#58): while the emotion is `gear` or `link`, `FaceRenderer` draws the
+  idle face at 60 % with its middle (y 230, between the eyes and the mouth) at y 120, strokes thinner
+  to match, and the band fills y 250–456 with the text in the middle (as many lines as fit). The
+  change of layout is immediate; any other emotion ends it. LVGL breaks lines at "." too, so the
+  setup URL may wrap inside it.
 - The status chip shows the bridge's `status` (`{"type":"llm","emotion":"thinking","status":"Finding files"}`)
   and alert status. It's hidden when the emotion changes without a status.
 - Alerts (#54): `Application::Alert` sets the status, the emotion and then
   `SetStatusChip(status, alert=true)` under one display lock. `BmoDisplay` paints the chip red with
   white text when the face is error, sad or crying (errors and the bridge's alerts) and in ink for
-  other alerts (activation, upgrades). The message goes to the stock chat text until the subtitle
-  band (#58). The chip stays until the emotion changes: `DismissAlert` and the idle handler set
+  other alerts (activation, upgrades). The message goes to the subtitle band. The chip stays until the emotion changes: `DismissAlert` and the idle handler set
   `neutral`, except that idle keeps a network error showing.
 - How it's wired (#53): the fork's `llm` handler in `application.cc` passes `status` to
   `Display::SetStatusChip` (a BMO addition, empty in the stock displays) right after
@@ -252,8 +269,8 @@ starting values above stand (#57 is waiting on that).
   blended with `lv_draw_image` and a recolour. This matches `docs/face/mockups.py` almost
   pixel-for-pixel. No image assets, fonts or ThorVG dependency; the "?" and "z" overlays are
   strokes too. Mask buffers are pooled and reused between frames.
-- Labels for the chip and subtitle band are normal `lv_label`s on top, using the fork's Montserrat
-  fonts (20 px and 24 px; Latin only is fine).
+- Labels for the chip and subtitle band are normal `lv_label`s on top, in the board's text font
+  (Noto Sans 30; the preview uses Montserrat 30).
 - One `lv_timer` at 33 ms (30 fps) advances the animations and calls `lv_obj_invalidate_area` only
   for the eye, mouth and overlay bounding boxes that changed, so most frames redraw well under 10 %
   of the screen.
@@ -291,8 +308,8 @@ starting values above stand (#57 is waiting on that).
     `neutral`, listening shows listening, connecting and activating show connecting (idle eyes, flat
     mouth, thinking dots, eyes sweeping ±20 px over 1.6 s; no mockup, so it isn't in the contact
     sheet), and upgrading shows thinking. At start-up (`SetupUI`) the eyes stay shut for 300 ms, open
-    over 400 ms and blink once. Wi-Fi setup and the activation code keep the idle face until the
-    subtitle band (#58) can show their text.
+    over 400 ms and blink once. Wi-Fi setup and the activation code have their own layout (#58,
+    below).
   - Talking (#57) redraws on most frames while there's speech (66 % for neutral, 80 % with
     thinking's dart, in the preview), and is still between sentences.
   - Thinking (#53) blinks, darts and waves its dots, so it redraws every frame (30 fps of full
@@ -319,7 +336,7 @@ starting values above stand (#57 is waiting on that).
 | ---- | ----- |
 | `BmoDisplay` subclass of `RgbLcdDisplay`, selected by `CONFIG_BMO_FACE` | #47 |
 | `SetEmotion` → face state; unknown names → idle | #47, #51 |
-| `SetChatMessage("user", …)` → heard animation and transcript; `"assistant"` → subtitle | #52, #58 |
+| `SetChatMessage("user", …)` → heard animation and transcript; `"assistant"` and `"system"` → subtitle band; `ClearChatMessages`, `RemoveChatMessage`, `SetHideSubtitle` | #52, #58 |
 | Bridge `status` from `llm` messages → status chip | #53 |
 | Device state polled from the animation timer | #51 |
 | Playback level from the audio service | #56 |

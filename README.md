@@ -34,6 +34,7 @@ all run on the host.
   events and BMO face states.
 - [firmware/README.md](firmware/README.md): the xiaozhi-esp32 fork submodule and how to sync it with upstream.
 - [bridge/README.md](bridge/README.md): the host bridge service (Node/TypeScript), its scripts and configuration.
+- [docs/audio.md](docs/audio.md): audio formats on the wire and the Opus library decision.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),
@@ -61,5 +62,7 @@ Clone with submodules: `git clone --recurse-submodules https://github.com/eridan
   Xinzhi Future Technology Co., Ltd. It is included as a git submodule at `firmware/xiaozhi-esp32`, pointing
   to our fork [eridanilabs/xiaozhi-esp32](https://github.com/eridanilabs/xiaozhi-esp32). Its LICENSE and
   copyright notice are kept in the fork. See [firmware/README.md](firmware/README.md).
+- **libopus** (BSD-3-Clause, Xiph.Org Foundation and contributors) is used by the bridge through the
+  [`@evan/opus`](https://github.com/evanwashere/opus) npm package (MIT). See [docs/audio.md](docs/audio.md#licensing).
 - **GitHub Copilot**, **Waveshare**, and **Espressif/ESP32** are trademarks of their respective owners
   and are referenced only to describe compatibility.

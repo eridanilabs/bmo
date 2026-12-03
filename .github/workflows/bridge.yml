@@ -32,4 +32,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Test audio on the WASM Opus fallback
+        run: npx vitest run test/audio.test.ts
+        env:
+          OPUS_FORCE_WASM: "1"
       - run: npm run build

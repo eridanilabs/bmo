@@ -80,6 +80,12 @@ bridge ends the utterance itself by calling `endUtterance()` (see
 [listen modes](../docs/protocol-mapping.md#listen-modes)). Audio received while not listening is
 dropped. Until the turn pipeline lands (#31), sessions only log what they receive.
 
+### Audio
+
+`src/audio/` contains the Opus encoder and decoder (`@evan/opus`), a linear resampler and WAV helpers.
+See [docs/audio.md](../docs/audio.md) for the formats and why this Opus library was chosen.
+`OPUS_FORCE_WASM=1` forces the WASM build of libopus instead of the native one.
+
 ## Requirements
 
 Node.js `>=22.12` (pinned via [mise](../docs/dev-setup.md)). Prefix commands with `mise exec --` if mise

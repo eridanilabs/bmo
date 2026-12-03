@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { ConfigError, describeConfig, loadConfig } from "./config.js";
+import { Endpointer } from "./endpointer.js";
 import { createLogger } from "./logger.js";
 import { SessionRecorder } from "./recorder.js";
 import { DOWNLINK_AUDIO } from "./device-socket.js";
@@ -27,7 +28,7 @@ if (!config.deviceToken) {
   logger.warn("DEVICE_TOKEN is not set: any device on the network can connect");
 }
 
-// Until the turn pipeline exists (#31) sessions only log what the device sends.
+// Until the turn pipeline exists (#31) sessions only log what the device sends and end utterances.
 const bridge = createBridgeServer(config, logger, {
   onDevice: (conn) => {
     const { recordDir } = config;
@@ -41,7 +42,12 @@ const bridge = createBridgeServer(config, logger, {
           logger: conn.logger,
         })
       : undefined;
-    new DeviceSession(conn, {}, tap ? { tap } : {});
+    const endpointer = new Endpointer(config.endpointer);
+    new DeviceSession(
+      conn,
+      { onListenStart: endpointer.onListenStart, onAudioFrame: endpointer.onAudioFrame },
+      tap ? { tap } : {},
+    );
   },
 });
 const addr = await bridge.listen();

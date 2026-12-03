@@ -1,12 +1,19 @@
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { DEFAULT_VAD_CONFIG } from "./audio/vad.js";
+import type { EndpointerConfig } from "./endpointer.js";
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 
 const MAC_RE = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
 
+const DEFAULT_PREROLL_MS = 300;
+
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
+const ms = (def: number) =>
+  z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(600_000).default(def));
 
 const envSchema = z.object({
   PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(8000)),
@@ -32,6 +39,19 @@ const envSchema = z.object({
   COPILOT_WORKDIR: z.preprocess(emptyToUndefined, z.string().optional()),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
+  VAD_MIN_DB: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().min(-100).max(0).default(DEFAULT_VAD_CONFIG.minLevelDb),
+  ),
+  VAD_MARGIN_DB: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().min(0).max(60).default(DEFAULT_VAD_CONFIG.marginDb),
+  ),
+  VAD_START_MS: ms(DEFAULT_VAD_CONFIG.startMs),
+  VAD_SILENCE_MS: ms(DEFAULT_VAD_CONFIG.silenceMs),
+  VAD_MAX_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.maxSpeechMs),
+  VAD_NO_SPEECH_MS: ms(DEFAULT_VAD_CONFIG.noSpeechMs),
+  VAD_PREROLL_MS: ms(DEFAULT_PREROLL_MS),
   RECORD_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default("info")),
 });
@@ -55,6 +75,8 @@ export interface Config {
   sttUrl: string;
   /** Text-to-speech server base URL. */
   ttsUrl: string;
+  /** Server-side end-of-speech detection (auto/realtime listen modes). */
+  endpointer: EndpointerConfig;
   /** Absolute directory to save each session's audio to as WAV (debugging). Unset: off. */
   recordDir: string | undefined;
   logLevel: LogLevel;
@@ -96,6 +118,15 @@ export function loadConfig(
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
     sttUrl: e.STT_URL,
     ttsUrl: e.TTS_URL,
+    endpointer: {
+      minLevelDb: e.VAD_MIN_DB,
+      marginDb: e.VAD_MARGIN_DB,
+      startMs: e.VAD_START_MS,
+      silenceMs: e.VAD_SILENCE_MS,
+      maxSpeechMs: e.VAD_MAX_SPEECH_MS,
+      noSpeechMs: e.VAD_NO_SPEECH_MS,
+      prerollMs: e.VAD_PREROLL_MS,
+    },
     recordDir: e.RECORD_DIR === undefined ? undefined : path.resolve(cwd, e.RECORD_DIR),
     logLevel: e.LOG_LEVEL,
   };

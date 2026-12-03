@@ -90,6 +90,11 @@ export class DeviceSession {
     return this._state;
   }
 
+  /** Sample rate of the device's uplink Opus stream, from its hello (16 kHz). */
+  get uplinkSampleRate(): number {
+    return this.conn.hello.audio_params.sample_rate;
+  }
+
   get listenMode(): ListenMode | undefined {
     return this._mode;
   }
@@ -132,6 +137,16 @@ export class DeviceSession {
       "session: utterance ended",
     );
     this.call("onUtterance", { mode: this._mode, frames, reason, truncated });
+  }
+
+  /**
+   * Drops all but the newest `keepLast` buffered frames, e.g. silence before speech starts. Without
+   * this, realtime mode's continuous stream would fill the buffer between utterances.
+   */
+  trimBuffer(keepLast: number): void {
+    if (this.frames.length <= keepLast) return;
+    this.frames = keepLast > 0 ? this.frames.slice(-keepLast) : [];
+    this.truncated = false;
   }
 
   close(code = 1000, reason = "bye"): void {

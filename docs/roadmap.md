@@ -135,13 +135,13 @@ Views: **Dev loop** (open leaf issues sorted by Loop order), **Board** (by Statu
 | 13 | #22 | Device session and message router | task | #19 | M2 · Audio loopback | #21 |
 | 14 | #23 | Opus codec module (spike + implementation) | story | #3 | M2 · Audio loopback | #15 |
 | 15 | #24 | Fake-device CLI and session recorder for hardware-free testing | story | #3 | M2 · Audio loopback | #22, #23 |
-| 16 | #25 🧑 | Audio loopback on real hardware (M2 exit) | story | #3 | M2 · Audio loopback | #18, #22, #23 |
+| 15.5 | #85 | Server-side VAD / end-of-speech detection for auto and realtime listen modes | task | #31 | M2 · Audio loopback | #22, #23 |
+| 16 | #25 🧑 | Audio loopback on real hardware (M2 exit) | story | #3 | M2 · Audio loopback | #18, #22, #23, #85 |
 | 17 | #26 | Set up whisper.cpp server for local speech-to-text | story | #4 | M3 · Talk to Copilot | #10 |
 | 18 | #27 | STT adapter in the bridge | story | #4 | M3 · Talk to Copilot | #26, #15 |
 | 19 | #28 | Set up Piper for local text-to-speech | story | #4 | M3 · Talk to Copilot | #10 |
 | 20 | #29 | TTS adapter in the bridge | story | #4 | M3 · Talk to Copilot | #28, #23 |
 | 21 | #30 | Speech text normalizer and streaming sentence chunker | story | #4 | M3 · Talk to Copilot | #15 |
-| 21.5 | #85 | Server-side VAD / end-of-speech detection for auto and realtime listen modes | task | #31 | M3 · Talk to Copilot | #22, #23 |
 | 22 | #32 | Turn state machine (idle/listening/transcribing/thinking/speaking) | task | #31 | M3 · Talk to Copilot | #22 |
 | 23 | #33 | TTS playback queue with real-time pacing | task | #31 | M3 · Talk to Copilot | #32, #29 |
 | 24 | #34 | Echo brain and end-to-end wiring | task | #31 | M3 · Talk to Copilot | #33, #27, #30, #25, #85 |

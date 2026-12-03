@@ -14,6 +14,15 @@ describe("loadConfig", () => {
       copilotWorkdir: "/srv/bmo",
       sttUrl: "http://127.0.0.1:8080",
       ttsUrl: "http://127.0.0.1:5000",
+      endpointer: {
+        minLevelDb: -55,
+        marginDb: 12,
+        startMs: 180,
+        silenceMs: 800,
+        maxSpeechMs: 30000,
+        noSpeechMs: 10000,
+        prerollMs: 300,
+      },
       recordDir: undefined,
       logLevel: "info",
     });
@@ -38,6 +47,8 @@ describe("loadConfig", () => {
         ALLOWED_DEVICES: "28:84:85:A2:4D:68, aa:bb:cc:dd:ee:ff",
         COPILOT_WORKDIR: "projects/demo",
         RECORD_DIR: "recordings",
+        VAD_MIN_DB: "-60",
+        VAD_SILENCE_MS: "900",
         LOG_LEVEL: "debug",
       },
       opts,
@@ -49,6 +60,7 @@ describe("loadConfig", () => {
       allowedDevices: ["28:84:85:a2:4d:68", "aa:bb:cc:dd:ee:ff"],
       copilotWorkdir: "/srv/bmo/projects/demo",
       recordDir: "/srv/bmo/recordings",
+      endpointer: { minLevelDb: -60, silenceMs: 900, startMs: 180 },
       logLevel: "debug",
     });
   });
@@ -61,6 +73,8 @@ describe("loadConfig", () => {
     [{ ALLOWED_DEVICES: " , " }, "ALLOWED_DEVICES"],
     [{ STT_URL: "not a url" }, "STT_URL"],
     [{ LOG_LEVEL: "loud" }, "LOG_LEVEL"],
+    [{ VAD_MIN_DB: "10" }, "VAD_MIN_DB"],
+    [{ VAD_SILENCE_MS: "-1" }, "VAD_SILENCE_MS"],
   ])("rejects invalid %o", (env, key) => {
     expect(() => loadConfig(env, opts)).toThrow(ConfigError);
     expect(() => loadConfig(env, opts)).toThrow(key);

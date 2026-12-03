@@ -1,9 +1,7 @@
-import type { PermissionRequest } from "@github/copilot-sdk";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { BrainOutput } from "../src/brain.js";
 import { CopilotBrain, type CopilotBrainOptions, CopilotError } from "../src/copilot/brain.js";
-import { DECLINED_FEEDBACK, readOnlyPermissions } from "../src/copilot/permissions.js";
 import { createLogger } from "../src/logger.js";
 import { caption, MAX_STATUS_LENGTH } from "../src/copilot/tool-status.js";
 import { FakeCopilotSession } from "./copilot-fakes.js";
@@ -287,32 +285,6 @@ describe("CopilotBrain", () => {
       "",
     );
     expect(fake.sent).toEqual([]);
-  });
-});
-
-describe("readOnlyPermissions", () => {
-  const decide = readOnlyPermissions(logger);
-  const request = (r: Record<string, unknown>) => r as unknown as PermissionRequest;
-
-  it("approves reads", () => {
-    expect(decide(request({ kind: "read", path: "/w/a.txt", intention: "Read file" }))).toEqual({
-      kind: "approve-once",
-    });
-  });
-
-  it("declines shell, write, url and MCP requests with feedback for Copilot", () => {
-    for (const kind of ["shell", "write", "url", "mcp"]) {
-      expect(decide(request({ kind, intention: "x" }))).toEqual({
-        kind: "reject",
-        feedback: DECLINED_FEEDBACK,
-      });
-    }
-  });
-
-  it("never approves a request that organisation policy says needs a human", () => {
-    expect(decide(request({ kind: "read", path: "/w", managedApprovalRequired: true })).kind).toBe(
-      "reject",
-    );
   });
 });
 

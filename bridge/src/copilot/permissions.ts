@@ -1,26 +1,40 @@
-import type { PermissionRequest, PermissionRequestResult } from "@github/copilot-sdk";
+import type { PermissionHandler, PermissionRequest } from "@github/copilot-sdk";
 import type { Logger } from "../logger.js";
+import { PermissionPolicy } from "./permission-policy.js";
 
-/** What Copilot is told when the bridge declines a tool, so it can explain that to the user. */
+/** What Copilot is told when a request needed the user's yes, which the bridge can't ask for yet. */
 export const DECLINED_FEEDBACK =
   "The user is talking to you through a voice device that can't ask them for approval yet, so " +
   "this was declined automatically. Don't retry it. Tell them briefly what you wanted to do so " +
   "they can do it themselves or approve it another way.";
 
+/** What Copilot is told when the policy forbids a request outright. */
+export const DENIED_FEEDBACK =
+  "The user's voice assistant settings don't allow this, so it was declined. Don't retry it or " +
+  "try to work around it. Tell them briefly what you wanted to do so they can do it themselves.";
+
+const intention = (request: PermissionRequest) =>
+  "intention" in request && typeof request.intention === "string" ? request.intention : undefined;
+
 /**
- * The permission policy until spoken approvals exist (#42, #43): Copilot may read files, which the
- * runtime asks about, and nothing else. Shell commands, file writes, URLs and MCP tools are
- * declined with feedback Copilot can pass on. Requests an organisation policy marks as needing a
- * human (`managedApprovalRequired`) are never approved automatically.
+ * Answers Copilot's permission requests with a `PermissionPolicy` (#43): approves what it allows,
+ * and declines what it denies with feedback Copilot can pass on. Requests that need the user's yes
+ * are declined too until spoken confirmation exists (#44).
  */
-export function readOnlyPermissions(logger: Logger) {
-  return (request: PermissionRequest): PermissionRequestResult => {
-    const managed = "managedApprovalRequired" in request && request.managedApprovalRequired;
-    const approve = request.kind === "read" && !managed;
-    logger.info(
-      { kind: request.kind, intention: "intention" in request ? request.intention : undefined },
-      approve ? "copilot: permission approved" : "copilot: permission declined",
-    );
-    return approve ? { kind: "approve-once" } : { kind: "reject", feedback: DECLINED_FEEDBACK };
+export function permissionHandler(policy: PermissionPolicy, logger: Logger): PermissionHandler {
+  return (request) => {
+    const decision = policy.decide(request);
+    const fields = { kind: request.kind, intention: intention(request), ...decision };
+    switch (decision.action) {
+      case "allow":
+        logger.info(fields, "copilot: permission approved");
+        return { kind: "approve-once" };
+      case "deny":
+        logger.info(fields, "copilot: permission denied by policy");
+        return { kind: "reject", feedback: DENIED_FEEDBACK };
+      case "ask":
+        logger.info(fields, "copilot: permission declined (can't ask by voice yet)");
+        return { kind: "reject", feedback: DECLINED_FEEDBACK };
+    }
   };
 }

@@ -7,7 +7,8 @@ import { SessionRecorder } from "./recorder.js";
 import { EchoBrain, type Brain } from "./brain.js";
 import { CopilotBrain } from "./copilot/brain.js";
 import { CopilotAuthError, startCopilotClient } from "./copilot/client.js";
-import { readOnlyPermissions } from "./copilot/permissions.js";
+import { PermissionPolicy } from "./copilot/permission-policy.js";
+import { permissionHandler } from "./copilot/permissions.js";
 import { CopilotSessions } from "./copilot/sessions.js";
 import { loadVoicePrompt } from "./copilot/voice-prompt.js";
 import { WhisperServerStt } from "./speech/stt.js";
@@ -66,7 +67,7 @@ if (config.brain === "copilot" && !config.loopback) {
       workingDirectory: config.copilotWorkdir,
       streaming: true,
       systemMessage: { content: loadVoicePrompt() },
-      onPermissionRequest: readOnlyPermissions(logger),
+      onPermissionRequest: permissionHandler(new PermissionPolicy(config.permissions), logger),
       // Not needed yet, and it adds 1.5–2 s to a session's first reply.
       disabledMcpServers: ["github-mcp-server"],
       ...(config.copilotModel ? { model: config.copilotModel } : {}),

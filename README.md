@@ -40,6 +40,8 @@ all run on the host.
   were evaluated.
 - [docs/copilot-sdk-notes.md](docs/copilot-sdk-notes.md): Copilot SDK setup, session events, latency, abort
   and permission behaviour, from the SDK spike.
+- [docs/face-design.md](docs/face-design.md): the BMO face: palette, geometry, states, emotion mapping
+  and animation timings, with mockups.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),

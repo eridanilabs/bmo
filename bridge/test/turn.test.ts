@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
 import { EnergyVad } from "../src/audio/vad.js";
 import { wavToPcm } from "../src/audio/wav.js";
-import { EchoBrain, type Brain, type BrainContext, type BrainOutput } from "../src/brain.js";
+import {
+  EchoBrain,
+  type Brain,
+  type BrainContext,
+  type BrainOutput,
+  type ConfirmAnswer,
+} from "../src/brain.js";
 import { CopilotBrain } from "../src/copilot/brain.js";
 import { Endpointer } from "../src/endpointer.js";
 import { FakeDevice, type Received } from "../src/fake-device.js";
@@ -51,6 +57,32 @@ function scriptedBrain(deltas: BrainOutput[], delayMs = 0, contexts: BrainContex
     },
   };
 }
+
+/**
+ * A brain that asks "Can I run npm test?" after a preamble, then says what it was told. Records
+ * the answers and contexts.
+ */
+function askingBrain(answers: ConfirmAnswer[], contexts: BrainContext[] = []): Brain {
+  return {
+    async *reply(_text, context) {
+      contexts.push(context);
+      yield "Let me check. ";
+      let answer: ConfirmAnswer | undefined;
+      yield {
+        question: "Can I run npm test?",
+        answer: (a) => {
+          answer = a;
+          answers.push(a);
+        },
+      };
+      await sleep(0);
+      yield `You said ${String(answer)}.`;
+    },
+  };
+}
+
+/** Transcribes each utterance as the next of `texts`. */
+const sttSaying = (...texts: string[]) => stubStt(() => texts.shift() ?? "");
 
 // Fast pacing so tests don't play in real time.
 const fast = { frameMs: 2, startDelayMs: 0, tailMs: 0 };
@@ -304,6 +336,111 @@ describe("turnHandlers", () => {
       "tts:stop",
       "stt:turn 2",
     ]);
+    await device.close();
+  });
+
+  it("asks a question, takes the next utterance as the answer, and carries on", async () => {
+    const answers: ConfirmAnswer[] = [];
+    const contexts: BrainContext[] = [];
+    const device = await start({
+      stt: sttSaying("hello BMO", "Yes, go ahead."),
+      brain: askingBrain(answers, contexts),
+    });
+    await speak(device);
+    await device.waitFor((m) => m.type === "llm" && m.emotion === "confused");
+    const since = device.mark();
+    await speak(device); // Manual mode: the user holds to answer.
+    await device.waitFor(isTts("stop"), { since });
+    expect(answers).toEqual(["yes"]);
+    expect(contexts).toHaveLength(1); // The answer wasn't a new turn.
+    expect(device.messages.map(label)).toEqual([
+      "stt:hello BMO",
+      "llm:thinking",
+      "tts:start",
+      "tts:sentence_start:Let me check.",
+      "llm:happy",
+      "tts:sentence_start:Can I run npm test?",
+      "tts:stop",
+      "llm:confused:Yes or no?",
+      "stt:Yes, go ahead.",
+      "llm:thinking",
+      "tts:start",
+      "tts:sentence_start:Okay.",
+      "llm:happy",
+      "tts:sentence_start:You said yes.",
+      "tts:stop",
+    ]);
+    await device.close();
+  });
+
+  it.each<[string, ConfirmAnswer, string]>([
+    ["No thanks.", "no", "Okay, I won't."],
+    ["Thank you.", "unclear", "I didn't catch a yes, so I won't."],
+  ])("takes %j as %s", async (said, expected, acknowledgement) => {
+    const answers: ConfirmAnswer[] = [];
+    const device = await start({ stt: sttSaying("hello BMO", said), brain: askingBrain(answers) });
+    await speak(device);
+    await device.waitFor((m) => m.type === "llm" && m.emotion === "confused");
+    const since = device.mark();
+    await speak(device);
+    await device.waitFor(isTts("stop"), { since });
+    expect(answers).toEqual([expected]);
+    expect(device.messages.slice(since).filter(isTts("sentence_start")).map(label)).toEqual([
+      `tts:sentence_start:${acknowledgement}`,
+      `tts:sentence_start:You said ${expected}.`,
+    ]);
+    await device.close();
+  });
+
+  it("takes silence as no", async () => {
+    const answers: ConfirmAnswer[] = [];
+    const device = await start({ brain: askingBrain(answers), confirmTimeoutMs: 50 });
+    await speak(device);
+    await device.waitFor((m) => m.type === "llm" && m.emotion === "confused");
+    const since = device.mark();
+    await device.waitFor(isTts("stop"), { since });
+    expect(answers).toEqual(["timeout"]);
+    expect(device.messages.slice(since).filter(isTts("sentence_start")).map(label)).toEqual([
+      "tts:sentence_start:I didn't hear an answer, so I won't.",
+      "tts:sentence_start:You said timeout.",
+    ]);
+    await device.close();
+  });
+
+  it("hears the answer with the endpointer in realtime mode", async () => {
+    const answers: ConfirmAnswer[] = [];
+    const device = await start({
+      vad: true,
+      stt: sttSaying("hello BMO", "Yep."),
+      brain: askingBrain(answers),
+    });
+    device.listenStart("realtime");
+    const speech = utterance({ pre: 0.5, speech: 1, post: 1 });
+    await device.streamPcm(speech, { paceMs: 0 });
+    await device.waitFor((m) => m.type === "llm" && m.emotion === "confused");
+    // `tts stop` put the device back to listening; no `listen start` in realtime mode.
+    const since = device.mark();
+    await device.streamPcm(speech, { paceMs: 0 });
+    await device.waitFor(isTts("stop"), { since });
+    expect(answers).toEqual(["yes"]);
+    await device.close();
+  });
+
+  it("cancels the question and the brain when the device aborts while confirming", async () => {
+    const answers: ConfirmAnswer[] = [];
+    const contexts: BrainContext[] = [];
+    const device = await start({ brain: askingBrain(answers, contexts) });
+    await speak(device);
+    await device.waitFor((m) => m.type === "llm" && m.emotion === "confused");
+    const since = device.mark();
+    device.abort();
+    await expect.poll(() => answers).toEqual(["cancelled"]);
+    expect(contexts[0]?.signal.aborted).toBe(true);
+
+    // The next utterance is a new turn.
+    await speak(device);
+    await device.waitFor(isTts("stop"), { since });
+    expect(contexts).toHaveLength(2);
     await device.close();
   });
 

@@ -156,6 +156,58 @@ describe("CopilotBrain", () => {
     expect(fake.aborts).toBe(1);
   });
 
+  it("puts a question to the user into the reply and waits for the answer", async () => {
+    const fake = new FakeCopilotSession();
+    const { brain } = brainWith(fake);
+    let answered: Promise<string> | undefined;
+    fake.onSend = () => {
+      fake.delta("Let me run the tests.");
+      fake.message("Let me run the tests.");
+      // The runtime calls the permission handler, which asks, and waits before going on.
+      answered = brain.ask(fake.sessionId, "Can I run npm test?").then((answer) => {
+        fake.reply(`You said ${answer}.`);
+        return answer;
+      });
+    };
+    const signal = new AbortController().signal;
+    const seen: string[] = [];
+    for await (const piece of brain.reply("test it", { signal, deviceId: DEVICE })) {
+      if (typeof piece === "string") seen.push(piece);
+      else if ("question" in piece) {
+        seen.push(`? ${piece.question}`);
+        piece.answer("yes");
+        piece.answer("no"); // Only the first answer counts.
+      }
+    }
+    expect(await answered).toBe("yes");
+    expect(seen).toEqual([
+      "Let me run the tests.\n\n",
+      "? Can I run npm test?",
+      "You said yes.\n\n",
+    ]);
+  });
+
+  it("answers questions cancelled when the reply ends first, or there's no reply", async () => {
+    const fake = new FakeCopilotSession();
+    const { brain } = brainWith(fake);
+    expect(await brain.ask(fake.sessionId, "Can I?")).toBe("cancelled");
+
+    let answered: Promise<string> | undefined;
+    fake.onSend = () => {
+      answered = brain.ask(fake.sessionId, "Can I run npm test?");
+    };
+    const controller = new AbortController();
+    for await (const piece of brain.reply("test it", {
+      signal: controller.signal,
+      deviceId: DEVICE,
+    })) {
+      expect(piece).toMatchObject({ question: "Can I run npm test?" });
+      controller.abort();
+    }
+    expect(await answered).toBe("cancelled");
+    expect(fake.aborts).toBe(1);
+  });
+
   it("sends anyway if the previous reply doesn't stop in time", async () => {
     const fake = new FakeCopilotSession();
     fake.idleAfterAbortMs = undefined;

@@ -1,7 +1,14 @@
 import type { Logger } from "./logger.js";
 import type { ListenMode } from "./session.js";
 
-export type TurnState = "idle" | "listening" | "transcribing" | "thinking" | "speaking";
+export type TurnState =
+  | "idle"
+  | "listening"
+  | "transcribing"
+  | "thinking"
+  | "speaking"
+  /** Asked the user a yes/no question mid-reply (e.g. to approve a command) and waiting for it. */
+  | "confirming";
 
 export type TurnEvent =
   /** The device started listening (`listen start`). */
@@ -14,6 +21,10 @@ export type TurnEvent =
   | { type: "no_speech" }
   /** The first sentence of the reply started playing. */
   | { type: "reply_start" }
+  /** A question to the user was spoken; now listening for the answer. */
+  | { type: "confirm" }
+  /** The user answered (or didn't in time); the brain carries on. */
+  | { type: "answered" }
   /** The reply finished playing (or there was nothing to say). */
   | { type: "reply_done" }
   /** The device sent `abort` (e.g. the user tapped the screen), or the user talked over the reply. */
@@ -45,6 +56,7 @@ export const BUSY_STATES: ReadonlySet<TurnState> = new Set([
   "transcribing",
   "thinking",
   "speaking",
+  "confirming",
 ]);
 
 /**
@@ -55,8 +67,21 @@ const TRANSITIONS: Record<TurnState, Partial<Record<TurnEventType, Target>>> = {
   idle: {},
   listening: { utterance: "transcribing", abort: "listening" },
   transcribing: { transcript: "thinking", no_speech: REST, abort: REST, error: REST },
-  thinking: { reply_start: "speaking", reply_done: REST, abort: REST, error: REST },
-  speaking: { reply_start: "speaking", reply_done: REST, abort: REST, error: REST },
+  thinking: {
+    reply_start: "speaking",
+    confirm: "confirming",
+    reply_done: REST,
+    abort: REST,
+    error: REST,
+  },
+  speaking: {
+    reply_start: "speaking",
+    confirm: "confirming",
+    reply_done: REST,
+    abort: REST,
+    error: REST,
+  },
+  confirming: { answered: "thinking", abort: REST, error: REST },
 };
 
 export interface TurnStateMachineOptions {
@@ -67,7 +92,8 @@ export interface TurnStateMachineOptions {
 
 /**
  * Per-device conversation state: idle → listening → transcribing → thinking → speaking → back to
- * listening (or idle in manual mode). It decides which inputs are accepted: an utterance only
+ * listening (or idle in manual mode). Mid-reply, thinking or speaking can go to confirming while the
+ * user answers a question, then back to thinking. It decides which inputs are accepted: an utterance only
  * while listening, a transcript only while transcribing, and so on. Invalid events are logged and
  * ignored, which also drops late results from a turn that was aborted.
  *
@@ -119,9 +145,10 @@ export class TurnStateMachine {
     let to: TurnState;
     switch (event.type) {
       case "listen_start":
-        // Valid anywhere: in manual mode the user may press to talk again mid-reply.
+        // Valid anywhere: in manual mode the user may press to talk again mid-reply. While
+        // confirming, that's how they answer.
         this._mode = event.mode;
-        to = "listening";
+        to = from === "confirming" ? from : "listening";
         break;
       case "close":
         to = "idle";

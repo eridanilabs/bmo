@@ -1,5 +1,12 @@
 import type { SessionEvent } from "@github/copilot-sdk";
-import type { Brain, BrainContext, BrainOutput, BrainStatus } from "../brain.js";
+import type {
+  Brain,
+  BrainContext,
+  BrainOutput,
+  BrainQuestion,
+  BrainStatus,
+  ConfirmAnswer,
+} from "../brain.js";
 import type { Logger } from "../logger.js";
 import type { CopilotSessions } from "./sessions.js";
 import { caption, toolStatus } from "./tool-status.js";
@@ -36,6 +43,8 @@ export interface CopilotBrainOptions {
  *   its stated intent) is yielded as a status with a short caption, e.g. "Finding files".
  * - Aborting the turn's signal calls `session.abort()`. The device's next reply waits for the
  *   aborted one to go idle, so their text can't mix.
+ * - `ask()` (the permission handler) puts a question to the user into the reply, which waits for the
+ *   answer.
  * - A `session.error` event fails the reply. If sending fails or the runtime stops answering the
  *   health check, the reply fails and the session is dropped, to be resumed on the next turn
  *   (which restarts the runtime if it has gone).
@@ -44,9 +53,20 @@ export class CopilotBrain implements Brain {
   readonly #options: CopilotBrainOptions;
   /** Per device: resolves when its latest reply's session went idle. */
   readonly #settled = new Map<string, Promise<void>>();
+  /** Per Copilot session ID: the reply in progress. */
+  readonly #replies = new Map<string, OutputStream>();
 
   constructor(options: CopilotBrainOptions) {
     this.#options = options;
+  }
+
+  /**
+   * Asks the user of the Copilot session `sessionId` a yes/no question, as part of its reply in
+   * progress. Resolves `cancelled` if there's none, or it ends before the user answers.
+   */
+  ask(sessionId: string, question: string): Promise<ConfirmAnswer> {
+    const stream = this.#replies.get(sessionId);
+    return stream ? stream.question(question) : Promise.resolve("cancelled");
   }
 
   async *reply(text: string, { signal, deviceId }: BrainContext): AsyncIterable<BrainOutput> {
@@ -131,6 +151,7 @@ export class CopilotBrain implements Brain {
       throw new CopilotError("Couldn't listen to the Copilot session", { cause: err });
     }
     this.#settled.set(deviceId, settled);
+    this.#replies.set(session.sessionId, stream);
     void settled.then(() => {
       if (this.#settled.get(deviceId) === settled) this.#settled.delete(deviceId);
     });
@@ -160,6 +181,8 @@ export class CopilotBrain implements Brain {
     } finally {
       clearInterval(watchdog);
       signal.removeEventListener("abort", abort);
+      if (this.#replies.get(session.sessionId) === stream) this.#replies.delete(session.sessionId);
+      stream.end();
       // Stopped before Copilot finished (the turn was cancelled, or failed): stop Copilot too.
       if (!isFinished()) abort();
     }
@@ -209,11 +232,13 @@ export class CopilotBrain implements Brain {
 }
 
 /**
- * Text and statuses pushed by event handlers, read with `for await` in order. Consecutive pending
- * text pieces are yielded joined.
+ * Text, statuses and questions pushed by event handlers, read with `for await` in order.
+ * Consecutive pending text pieces are yielded joined. Questions still unanswered when it ends are
+ * answered `cancelled`.
  */
 class OutputStream implements AsyncIterable<BrainOutput> {
   #pieces: BrainOutput[] = [];
+  readonly #questions = new Set<(answer: ConfirmAnswer) => void>();
   #ended = false;
   #error: { err: unknown } | undefined;
   #wake: (() => void) | undefined;
@@ -226,9 +251,22 @@ class OutputStream implements AsyncIterable<BrainOutput> {
     this.#add({ status } satisfies BrainStatus);
   }
 
+  question(question: string): Promise<ConfirmAnswer> {
+    if (this.#ended) return Promise.resolve("cancelled");
+    return new Promise((resolve) => {
+      const answer = (a: ConfirmAnswer) => {
+        if (!this.#questions.delete(answer)) return;
+        resolve(a);
+      };
+      this.#questions.add(answer);
+      this.#add({ question, answer } satisfies BrainQuestion);
+    });
+  }
+
   /** No more output: the session went idle, or the turn was aborted. */
   end(): void {
     this.#ended = true;
+    this.#cancelQuestions();
     this.#notify();
   }
 
@@ -236,7 +274,12 @@ class OutputStream implements AsyncIterable<BrainOutput> {
     if (this.#ended) return;
     this.#error = { err };
     this.#ended = true;
+    this.#cancelQuestions();
     this.#notify();
+  }
+
+  #cancelQuestions(): void {
+    for (const answer of [...this.#questions]) answer("cancelled");
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<BrainOutput> {
@@ -254,7 +297,7 @@ class OutputStream implements AsyncIterable<BrainOutput> {
     }
   }
 
-  /** The next status, or all text up to the next status. */
+  /** The next status or question, or all text up to the next one. */
   #take(): BrainOutput | undefined {
     const first = this.#pieces[0];
     if (first === undefined || typeof first !== "string") return this.#pieces.shift();

@@ -1,11 +1,16 @@
 import type { PermissionRequest } from "@github/copilot-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PermissionPolicy, parseDenyRules, parseKinds } from "../src/copilot/permission-policy.js";
 import {
+  CANCELLED_FEEDBACK,
   DECLINED_FEEDBACK,
   DENIED_FEEDBACK,
+  REFUSED_FEEDBACK,
+  UNANSWERED_FEEDBACK,
   permissionHandler,
+  questionFor,
 } from "../src/copilot/permissions.js";
+import type { ConfirmAnswer } from "../src/brain.js";
 import { createLogger } from "../src/logger.js";
 
 const request = (r: Record<string, unknown>) => r as unknown as PermissionRequest;
@@ -144,21 +149,93 @@ describe("parsing", () => {
   });
 });
 
-describe("permissionHandler", () => {
-  const handle = permissionHandler(new PermissionPolicy(), createLogger("silent"));
-  const invocation = { sessionId: "s" };
+describe("questionFor", () => {
+  it("reads out short commands and describes the rest", () => {
+    expect(questionFor(shell("npm test"))).toBe("Can I run npm test? Say yes or no.");
+    expect(
+      questionFor(
+        request({
+          kind: "shell",
+          fullCommandText: "cd /w && npm ci",
+          intention: "Install dependencies.",
+        }),
+      ),
+    ).toBe("Can I run a command to install dependencies? Say yes or no.");
+    expect(questionFor(request({ kind: "shell", fullCommandText: "x".repeat(61) }))).toBe(
+      "Can I run a command? Say yes or no.",
+    );
+  });
 
-  it("approves, declines what needs a yes, and denies with different feedback", async () => {
-    expect(await handle(request({ kind: "read", path: "/w" }), invocation)).toEqual({
-      kind: "approve-once",
-    });
-    expect(await handle(shell("npm test"), invocation)).toEqual({
+  it("names the file, host or tool", () => {
+    expect(questionFor(request({ kind: "write", fileName: "/w/src/app.ts" }))).toBe(
+      "Can I change app.ts? Say yes or no.",
+    );
+    expect(questionFor(request({ kind: "url", url: "https://example.com/a?b" }))).toBe(
+      "Can I open example.com? Say yes or no.",
+    );
+    expect(
+      questionFor(
+        request({ kind: "mcp", serverName: "github", toolName: "create_issue", toolTitle: "" }),
+      ),
+    ).toBe("Can I use create_issue from github? Say yes or no.");
+  });
+});
+
+describe("permissionHandler", () => {
+  const invocation = { sessionId: "s" };
+  const unwrap = (r: unknown) => (r as { result: unknown }).result;
+  const attribution = (r: unknown) =>
+    (r as { decisionContext: { outcome: string; source: string } }).decisionContext;
+
+  it("approves, denies, and declines what needs a yes when it can't ask", async () => {
+    const handle = permissionHandler(new PermissionPolicy(), createLogger("silent"));
+    const read = await handle(request({ kind: "read", path: "/w" }), invocation);
+    expect(unwrap(read)).toEqual({ kind: "approve-once" });
+    expect(attribution(read)).toMatchObject({ outcome: "auto_approved", source: "host_policy" });
+    expect(unwrap(await handle(shell("npm test"), invocation))).toEqual({
       kind: "reject",
       feedback: DECLINED_FEEDBACK,
     });
-    expect(await handle(shell("sudo reboot"), invocation)).toEqual({
+    expect(unwrap(await handle(shell("sudo reboot"), invocation))).toEqual({
       kind: "reject",
       feedback: DENIED_FEEDBACK,
     });
+  });
+
+  it("asks by voice and attributes a yes or no to the user", async () => {
+    const ask = vi.fn<(sessionId: string, question: string) => Promise<ConfirmAnswer>>();
+    const handle = permissionHandler(new PermissionPolicy(), createLogger("silent"), ask);
+
+    ask.mockResolvedValueOnce("yes");
+    const yes = await handle(shell("npm test"), invocation);
+    expect(ask).toHaveBeenCalledWith("s", "Can I run npm test? Say yes or no.");
+    expect(unwrap(yes)).toEqual({ kind: "approve-once" });
+    expect(attribution(yes)).toMatchObject({ outcome: "prompted_user", source: "human_response" });
+
+    const answers: [ConfirmAnswer, string, string][] = [
+      ["no", REFUSED_FEEDBACK, "human_response"],
+      ["unclear", UNANSWERED_FEEDBACK, "unattended_fallback"],
+      ["timeout", UNANSWERED_FEEDBACK, "unattended_fallback"],
+      ["cancelled", CANCELLED_FEEDBACK, "unattended_fallback"],
+    ];
+    for (const [answer, feedback, source] of answers) {
+      ask.mockResolvedValueOnce(answer);
+      const r = await handle(shell("npm test"), invocation);
+      expect(unwrap(r), answer).toEqual({ kind: "reject", feedback });
+      expect(attribution(r).source, answer).toBe(source);
+    }
+
+    ask.mockRejectedValueOnce(new Error("gone"));
+    expect(unwrap(await handle(shell("npm test"), invocation))).toMatchObject({
+      feedback: CANCELLED_FEEDBACK,
+    });
+  });
+
+  it("never asks about what the policy allows or denies", async () => {
+    const ask = vi.fn<(sessionId: string, question: string) => Promise<ConfirmAnswer>>();
+    const handle = permissionHandler(new PermissionPolicy(), createLogger("silent"), ask);
+    await handle(request({ kind: "read", path: "/w" }), invocation);
+    await handle(shell("sudo reboot"), invocation);
+    expect(ask).not.toHaveBeenCalled();
   });
 });

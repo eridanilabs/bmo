@@ -209,21 +209,30 @@ float SpeechLevel(uint32_t t) {
 
 // Runs a state's motion the way BmoDisplay does (a 33 ms timer, redrawing only on change) and
 // reports what it did, with filmstrips of the start and of the first blink and glance. `heard`
-// plays the heard nod over thinking at 300 ms; `listening` follows SpeechLevel.
+// plays the heard nod over thinking at 300 ms; `listening` follows SpeechLevel; `starting` wakes
+// up; `<from>:<to>` changes state at 600 ms, the way BmoDisplay does.
 int RenderMotion(const std::string& out, const std::string& state, int seconds, uint32_t seed) {
     constexpr uint32_t kFrameMs = 33;
+    constexpr uint32_t kSwitchAt = 600;
     const bool heard = state == "heard";
-    const char* base_state = heard ? "thinking" : state.c_str();
-    bmo::Face base;
-    if (!bmo::FindPreset(base_state, &base)) {
+    const bool starting = state == "starting";
+    const size_t colon = state.find(':');
+    const std::string first = heard ? "thinking" : starting ? "neutral" : state.substr(0, colon);
+    const std::string second = colon == std::string::npos ? first : state.substr(colon + 1);
+    const char* base_state = second.c_str();  // the state the face settles in
+    bmo::Face base, to;
+    if (!bmo::FindPreset(first.c_str(), &base) || !bmo::FindPreset(second.c_str(), &to)) {
         std::fprintf(stderr, "unknown state: %s\n", state.c_str());
         return 2;
     }
     bmo::FaceMotion motion(seed);
-    motion.SetOptions(bmo::MotionFor(base_state), 0);
+    motion.SetOptions(bmo::MotionFor(first.c_str()), 0);
     if (heard) motion.StartHeard(300);
+    if (starting) motion.StartWake(0);
 
-    const std::string csv_path = out + "/" + state + ".csv";
+    std::string file = state;
+    std::replace(file.begin(), file.end(), ':', '-');
+    const std::string csv_path = out + "/" + file + ".csv";
     FILE* csv = std::fopen(csv_path.c_str(), "w");
     if (csv == nullptr) {
         std::perror(csv_path.c_str());
@@ -236,6 +245,14 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
     bmo::Face shown;
     size_t redraws = 0;
     for (uint32_t t = 0; t <= static_cast<uint32_t>(seconds) * 1000; t += kFrameMs) {
+        if (second != first && t >= kSwitchAt && t < kSwitchAt + kFrameMs) {
+            const bool slow = first == "sad" || second == "sad";
+            motion.StartTransition(shown, t,
+                                   slow ? bmo::FaceMotion::kSlowTransitionLength
+                                        : bmo::FaceMotion::kTransitionLength);
+            base = to;
+            motion.SetOptions(bmo::MotionFor(base_state), t);
+        }
         bmo::Face f = base;
         motion.SetInputLevel(SpeechLevel(t));
         motion.Apply(t, &f);
@@ -268,6 +285,11 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         return found;
     };
     const auto blinks = spans([&](const bmo::Face& f) { return f.left.lid > base.left.lid; });
+    // From the change of state, 400 ms of it.
+    std::vector<Span> transitions;
+    if (second != first && frames.size() > (kSwitchAt + 400) / kFrameMs) {
+        transitions.push_back({kSwitchAt / kFrameMs + 1, (kSwitchAt + 400) / kFrameMs});
+    }
     // Only states that glance; the dart moves the eyes all the time.
     const bool glancing = bmo::MotionFor(base_state).glance;
     const auto glances = spans([&](const bmo::Face& f) {
@@ -301,7 +323,8 @@ int RenderMotion(const std::string& out, const std::string& state, int seconds, 
         return sheet.Write(out + "/" + name + ".png");
     };
     const std::vector<Span> start = {{0, std::min<size_t>(1400 / kFrameMs, frames.size() - 1)}};
-    if (!strip("start", start, 3) || !strip("blink", blinks, 1) || !strip("glance", glances, 3)) {
+    if (!strip("start", start, 3) || !strip("blink", blinks, 1) || !strip("glance", glances, 3) ||
+        !strip("transition", transitions, 1)) {
         return 1;
     }
     return 0;
@@ -319,7 +342,8 @@ int main(int argc, char** argv) {
                      "the status chip if given (--alert: red); or, with --motion, runs the state's\n"
                      "motion and writes <state>.csv and filmstrips: start.png, blink.png,\n"
                      "glance.png.\n"
-                     "listening gets a made-up mic level; heard nods over thinking at 300 ms.\n",
+                     "listening gets a made-up mic level; heard nods over thinking at 300 ms;\n"
+                     "starting wakes up; <from>:<to> changes state at 600 ms (transition.png).\n",
                      argv[0], argv[0]);
         return 2;
     }

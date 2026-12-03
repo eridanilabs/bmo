@@ -83,6 +83,7 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   /tmp/face-preview/face-preview /tmp/face --alert Error sad error   # with the red alert chip
   /tmp/face-preview/face-preview --motion /tmp/face thinking 60 7   # motion: 60 s, random seed 7
   /tmp/face-preview/face-preview --motion /tmp/face heard 5        # the heard nod over thinking
+  /tmp/face-preview/face-preview --motion /tmp/face thinking:happy 3   # a change of state at 600 ms
   ```
 
   It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
@@ -91,7 +92,8 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   `--motion` runs a state's motion (`bmo_motion.cc`: blinks, glances and bob for `neutral`, dart and
   dots for `thinking`, mic level bars for `listening`, the "?" for `questioning`, a shake for
   `error`) on the device's 33 ms frame timer. `listening` gets a made-up mic level (quiet, then
-  syllables from 0.4 to 2.4 s); `heard` plays the nod at 300 ms over `thinking`. It writes
+  syllables from 0.4 to 2.4 s); `heard` plays the nod at 300 ms over `thinking`; `starting` wakes up;
+  `<from>:<to>` changes state at 600 ms and adds `transition.png`. It writes
   `<state>.csv` (lid, look, offset, dots, level and the "?" per frame, and whether it was redrawn)
   and filmstrips of the first 1.4 s and of the first blink and glance (`start.png`, `blink.png`,
   `glance.png`). It prints the counts and the share of frames redrawn

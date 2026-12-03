@@ -78,6 +78,7 @@ animate between values. This is the model `mockups.py` uses.
 | `dots`                 | 0 … 2                                             | Which thinking dot is raised; between two, both partly (the wave) |
 | `level`                | 0 … 1                                             | Height of the listening bars (0: all 6 px; 1: the full 10–34 shape) |
 | `mark_dy`, `mark_angle` | px, degrees                                      | The "?" bob (down) and lean (right), around its middle             |
+| `squash`, `mouth_squash` | 0 … 1                                           | Height scale of an eye or the mouth around its centre line, for changes of shape |
 
 Mouth shapes:
 
@@ -267,8 +268,18 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
   - The idle motion is `bmo_motion.cc`, independent of ESP-IDF so the host preview runs the same
     code (`face-preview --idle`, see [firmware/README.md](../firmware/README.md)). Neutral (and
     unknown names) blink, glance and bob; sleepy does nothing; every other state only blinks, which
-    shows only on oval and wide eyes. Changing state stops a glance or bob at once; the state
-    transitions (#51) will ease that.
+    shows only on oval and wide eyes.
+  - State changes (#51): `bmo::Blend` takes the face last shown to the new state's face (with its
+    motion running) over 180 ms, or 300 ms into or out of sad. Numbers ease; a different eye or
+    mouth shape squashes to 10 % height by the middle, swaps and grows back; the overlay, cheeks and
+    brows that appear or go switch at the middle. A glance or bob cut short eases back the same way.
+    Preview: `face-preview --motion <out> thinking:happy` (`transition.png`).
+  - Device-state faces (#51): a fatal error shows error whatever the emotion; while the emotion is
+    `neutral`, listening shows listening, connecting and activating show connecting (idle eyes, flat
+    mouth, thinking dots, eyes sweeping ±20 px over 1.6 s; no mockup, so it isn't in the contact
+    sheet), and upgrading shows thinking. At start-up (`SetupUI`) the eyes stay shut for 300 ms, open
+    over 400 ms and blink once. Wi-Fi setup and the activation code keep the idle face until the
+    subtitle band (#58) can show their text.
   - Thinking (#53) blinks, darts and waves its dots, so it redraws every frame (30 fps of full
     480 × 480 frames). The `render:` log during a long Copilot turn shows whether that fits.
   - Listening (#52): the audio service stores the RMS of each processed mic frame in an atomic,
@@ -281,7 +292,7 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
     are #51.
   - Heard (#52) starts in `SetChatMessage("user", …)` with a non-empty transcript. For 450 ms it
     puts the heard eyes, brows and mouth over the current state and nods the face down 10 px and back.
-    It then switches back at once; easing the eyes back over 130 ms is part of the transitions (#51).
+    Over its last 130 ms it blends back to whatever is showing (#51).
   - Questioning (#54): the "?" bobs ±6 px and leans ±8° a quarter of a cycle later (1.2 s), in
     whole pixels and degrees, so nearly every frame redraws while BMO waits for a yes or no. Error
     shakes once as it starts (0 → +8 → −8 → +8 → 0 px, 60 ms per swing, about 6 frames) and then

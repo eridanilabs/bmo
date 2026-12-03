@@ -159,7 +159,10 @@ Say **"Hi ESP"** (the wake word) or press **BOOT**, then ask your question.
   what it's doing at the top ("Running command").
 - BMO speaks the reply, sentence by sentence, starting about 2.5 s after you stop talking
   ([latency.md](latency.md)).
-- If Copilot wants to run a command or change a file, BMO asks. Answer "yes" or "no".
+- If Copilot wants to run a command or change a file, BMO asks, with a raised eyebrow, a "?" and
+  "Yes or no?" at the top. Answer "yes" or "no".
+- If something fails (speech-to-text, Copilot, the server), BMO looks sad or shows X eyes, with a
+  red chip at the top and the reason as text.
 - Press **BOOT** or say "Hi ESP" while BMO is talking to stop it. Don't double-press **BOOT**: that
   turns echo cancellation off.
 

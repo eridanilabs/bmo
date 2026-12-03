@@ -77,6 +77,7 @@ animate between values. This is the model `mockups.py` uses.
 | `overlay`              | none, `dots`, `level`, `question`, `zzz`, `tear`, `sparkle` | Animated decorations                                    |
 | `dots`                 | 0 … 2                                             | Which thinking dot is raised; between two, both partly (the wave) |
 | `level`                | 0 … 1                                             | Height of the listening bars (0: all 6 px; 1: the full 10–34 shape) |
+| `mark_dy`, `mark_angle` | px, degrees                                      | The "?" bob (down) and lean (right), around its middle             |
 
 Mouth shapes:
 
@@ -186,6 +187,14 @@ not in this table show the idle face; nothing is ever blank.
 The bridge uses five of these today (`neutral` via the firmware, `thinking`, `happy`, `confused`,
 `sad`); the rest are there so nothing breaks if a prompt or a future feature sends them.
 
+In the firmware this table is `bmo::PresetFor` (#54): a preset's own name, else an alias (`confused`
+→ questioning, `laughing`/`funny`/`relaxed`/`confident` → happy, `shocked` → surprised, `kissy` →
+loving, `delicious` → silly, `warning`/`cancel`/`cloud_off` → error, `download`/`cloud_download` →
+thinking, which is the upgrading face without its subtitle), else idle. Still to come: half-closed
+eyes for `relaxed`/`confident`, the bounce for `laughing` and the shake for `shocked`, the
+embarrassed and cool presets, and the Wi-Fi setup and activation layouts (`gear`, `link`), so
+those show the nearest preset or idle for now.
+
 ## Lip-sync
 
 The mouth follows what BMO is actually saying (#55):
@@ -206,6 +215,12 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
   one sentence at a time, so it fits). Hidden in idle (#58).
 - The status chip shows the bridge's `status` (`{"type":"llm","emotion":"thinking","status":"Finding files"}`)
   and alert status. It's hidden when the emotion changes without a status.
+- Alerts (#54): `Application::Alert` sets the status, the emotion and then
+  `SetStatusChip(status, alert=true)` under one display lock. `BmoDisplay` paints the chip red with
+  white text when the face is error, sad or crying (errors and the bridge's alerts) and in ink for
+  other alerts (activation, upgrades). The message goes to the stock chat text until the subtitle
+  band (#58). The chip stays until the emotion changes: `DismissAlert` and the idle handler set
+  `neutral`, except that idle keeps a network error showing.
 - How it's wired (#53): the fork's `llm` handler in `application.cc` passes `status` to
   `Display::SetStatusChip` (a BMO addition, empty in the stock displays) right after
   `SetEmotion`, holding the display lock so no frame shows the face without its caption.
@@ -267,6 +282,10 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
   - Heard (#52) starts in `SetChatMessage("user", …)` with a non-empty transcript. For 450 ms it
     puts the heard eyes, brows and mouth over the current state and nods the face down 10 px and back.
     It then switches back at once; easing the eyes back over 130 ms is part of the transitions (#51).
+  - Questioning (#54): the "?" bobs ±6 px and leans ±8° a quarter of a cycle later (1.2 s), in
+    whole pixels and degrees, so nearly every frame redraws while BMO waits for a yes or no. Error
+    shakes once as it starts (0 → +8 → −8 → +8 → 0 px, 60 ms per swing, about 6 frames) and then
+    stays still; X eyes don't blink.
 
 ## Firmware hooks needed
 

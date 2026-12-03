@@ -78,8 +78,7 @@ After the handshake, each connection gets a `DeviceSession` (`src/session.ts`). 
 The device only sends `listen stop` in manual (push-to-talk) mode. In `auto` and `realtime` modes the
 bridge ends the utterance itself by calling `endUtterance()` (see
 [listen modes](../docs/protocol-mapping.md#listen-modes)). Audio received while not listening is
-dropped. Until the turn pipeline lands (#31), each utterance is transcribed and the text shown on the
-device (see [Speech-to-text](#speech-to-text)).
+dropped. Each utterance becomes a conversation turn (see [Conversation turns](#conversation-turns)).
 
 ### Conversation turns
 
@@ -90,6 +89,34 @@ way. Events that don't fit the current state, such as a late transcript from an 
 logged and ignored. `listen_start` is accepted in any state. Each utterance starts a new turn number
 so async work can check that its turn is still current. The machine has no side effects; the turn
 pipeline reacts to its transitions.
+
+`src/turn.ts` (`turnHandlers`) is that pipeline, one state machine per device session:
+
+1. The utterance is decoded and transcribed. The transcript goes to the device as
+   `{"type":"stt","text":…}`, which the firmware shows as the user's line. Empty transcripts are
+   dropped and BMO keeps listening.
+2. The device gets `{"type":"llm","emotion":"thinking"}` and the text goes to the brain
+   (`src/brain.ts`), which streams a Markdown reply.
+3. Each delta goes through the `SentenceChunker` into a `SpeechQueue`, so BMO starts speaking after
+   the first sentence while the brain is still writing.
+
+In auto/realtime mode the endpointer is paused from the end of the utterance until the reply has
+played, so BMO doesn't hear itself (barge-in is #41). The device's `abort`, a new `listen start` or
+the connection closing cancels STT, the brain and playback. If a stage fails, the device shows an
+`alert` with a sad face ("Speech-to-text isn't available", "I couldn't come up with an answer",
+"Text-to-speech isn't available") and the turn ends. The bridge warns at startup if `STT_URL` or
+`TTS_URL` isn't reachable.
+
+Until Copilot is wired in (#36), the brain is `EchoBrain`, which says back what it heard ("You said:
+…"). Try it with the speech servers running:
+
+```sh
+npm run dev                                                                      # then press BOOT and speak
+npm run fake-device -- --wav test/fixtures/jfk-5s.wav --mode realtime --out reply.wav  # or without the board
+```
+
+`test/turn.test.ts` covers the pipeline with stub services, and runs one real turn through
+whisper-server and Piper when both are up.
 
 ### End-of-speech detection
 
@@ -115,11 +142,7 @@ and returns cleaned text: trimmed, with non-speech tags like `[BLANK_AUDIO]` or 
 `""` when nothing was said. Audio under 250 ms isn't sent. Failures and timeouts (`STT_TIMEOUT_MS`)
 throw `SttError`; the caller's abort signal cancels the request.
 
-`src/transcribe.ts` connects it to sessions. Each utterance is decoded, transcribed, logged, and sent
-to the device as `{"type":"stt","text":…}`, which the firmware shows as the user's line. Empty
-transcripts are dropped. If STT fails, the device gets an `alert` with a sad face, and the bridge
-warns at startup if `STT_URL` isn't reachable. `test/stt.test.ts` also runs against a real
-whisper-server when one is listening on `STT_TEST_URL` (default `http://127.0.0.1:8080`), and skips
+`test/stt.test.ts` also runs against a real whisper-server when one is listening on `STT_TEST_URL` (default `http://127.0.0.1:8080`), and skips
 those tests otherwise.
 
 ### Text-to-speech
@@ -163,7 +186,8 @@ screen follows the speech.
 synthesis runs up to two sentences ahead, and every sentence plays in order inside one
 `tts start` … `tts stop`. `end()` resolves once everything has played. `flush()` (for the device's
 `abort`) cancels synthesis and sends `tts stop` immediately; the device then plays at most the few
-frames it already has buffered. With Piper on the dev machine the first audio goes out about 125 ms
+frames it already has buffered. If synthesis fails, the device gets `tts stop` and `onError` fires
+straight away, so the turn can stop the brain instead of finding out at `end()`. With Piper on the dev machine the first audio goes out about 125 ms
 after the first sentence is pushed, 100 ms of which is the firmware's start delay.
 
 `LOOPBACK=1` plays every utterance straight back to the device, which tests the whole audio path

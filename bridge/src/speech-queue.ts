@@ -15,6 +15,11 @@ export interface SpeechQueueOptions {
   playback?: Omit<PlaybackOptions, "text" | "signal" | "onSentence">;
   /** Called when a sentence starts playing, with its index among the sentences pushed. */
   onSentence?: (text: string, index: number) => void;
+  /**
+   * Called as soon as synthesis fails (the device has been sent `tts stop`), so the caller can stop
+   * producing sentences instead of finding out at `end()`.
+   */
+  onError?: (err: unknown) => void;
   logger?: Logger;
 }
 
@@ -67,8 +72,8 @@ export class SpeechQueue {
     this.prefetch();
     if (!this.playing) {
       this.playing = this.play();
-      // end() returns this promise; don't let a failure go unhandled if nobody calls it.
-      this.playing.catch(() => undefined);
+      // end() also returns this promise, so the failure isn't unhandled if nobody calls it.
+      this.playing.catch((err: unknown) => this.options.onError?.(err));
     }
     this.notify();
   }

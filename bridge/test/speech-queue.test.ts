@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DOWNLINK_SAMPLE_RATE } from "../src/audio/opus.js";
 import type { PlaybackTarget } from "../src/playback.js";
 import type { ServerMessage } from "../src/protocol.js";
@@ -185,14 +185,19 @@ describe("SpeechQueue", () => {
     expect(json()).toEqual(["start", "say:one", "stop"]);
   });
 
-  it("rejects end() and stops the device when synthesis fails", async () => {
+  it("reports a synthesis failure straight away, stops the device and rejects end()", async () => {
     const { target, json } = fakeTarget();
-    const queue = new SpeechQueue(target, { tts: fakeTts().tts, playback: fast });
+    const onError = vi.fn();
+    const queue = new SpeechQueue(target, { tts: fakeTts().tts, playback: fast, onError });
     queue.push("one");
     queue.push("fail");
+    await vi.waitFor(() => {
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "piper is down" }));
+    });
+    expect(json()).toEqual(["start", "say:one", "stop"]);
     queue.push("three");
     await expect(queue.end()).rejects.toThrow("piper is down");
-    expect(json()).toEqual(["start", "say:one", "stop"]);
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it("reports a closed session", async () => {

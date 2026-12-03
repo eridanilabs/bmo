@@ -76,7 +76,7 @@ events in a turn, in order:
 | `assistant.message_delta` | `deltaContent` | The text to speak. Only sent with `streaming: true`. |
 | `assistant.tool_call_delta` | `toolName`, `inputDelta` | The model writing tool arguments. |
 | `assistant.message` | `content`, `toolRequests[]` | Complete message. Before a tool call, `content` is often `""`. |
-| `tool.execution_start` | `toolName`, `arguments`, `toolTitle` | e.g. `bash` with `{command, description}`, `create` with `{path, file_text}`. |
+| `tool.execution_start` | `toolName`, `arguments`, `toolTitle` | e.g. `bash` with `{command, description}`, `create` with `{path, file_text}`. `toolTitle` is a ready-made caption ("Finding files" for `glob`, "Running command…" for `bash`); the bridge shows it on the face (#40). |
 | `permission.requested` / `permission.completed` | `permissionRequest` / `result.kind` | Around the `onPermissionRequest` call. |
 | `tool.shell_output`, `tool.execution_partial_result` | `text`, `partialOutput` | Live tool output. |
 | `tool.execution_complete` | `success`, `error` | |

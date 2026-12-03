@@ -1,9 +1,11 @@
 import type { PermissionRequest } from "@github/copilot-sdk";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
+import type { BrainOutput } from "../src/brain.js";
 import { CopilotBrain, type CopilotBrainOptions, CopilotError } from "../src/copilot/brain.js";
 import { DECLINED_FEEDBACK, readOnlyPermissions } from "../src/copilot/permissions.js";
 import { createLogger } from "../src/logger.js";
+import { caption, MAX_STATUS_LENGTH } from "../src/copilot/tool-status.js";
 import { FakeCopilotSession } from "./copilot-fakes.js";
 
 const logger = createLogger("silent");
@@ -24,10 +26,17 @@ function brainWith(
   return { brain, sessions };
 }
 
-async function collect(stream: AsyncIterable<string>): Promise<string> {
+/** The reply's text; statuses are skipped. */
+async function collect(stream: AsyncIterable<BrainOutput>): Promise<string> {
   let text = "";
-  for await (const piece of stream) text += piece;
+  for await (const piece of stream) if (typeof piece === "string") text += piece;
   return text;
+}
+
+async function all(stream: AsyncIterable<BrainOutput>): Promise<BrainOutput[]> {
+  const out: BrainOutput[] = [];
+  for await (const piece of stream) out.push(piece);
+  return out;
 }
 
 describe("CopilotBrain", () => {
@@ -77,6 +86,31 @@ describe("CopilotBrain", () => {
     expect(text).toBe("Sure, let me run the tests.\n\nThey all pass.\n\n");
   });
 
+  it("reports each tool and intent as a status, in order with the text", async () => {
+    const fake = new FakeCopilotSession();
+    fake.onSend = () => {
+      fake.delta("Let me check.");
+      fake.message("Let me check.");
+      fake.emit("assistant.intent", { intent: "Exploring the codebase" });
+      fake.emit("tool.execution_start", { toolName: "report_intent", toolTitle: "Report intent" });
+      fake.emit("tool.execution_start", { toolName: "glob", toolTitle: "Finding files" });
+      fake.emit("tool.execution_start", { toolName: "bash", toolTitle: "Running command…" });
+      fake.emit("tool.execution_start", { toolName: "mystery" });
+      fake.reply("Found it.");
+    };
+    const { brain } = brainWith(fake);
+    expect(
+      await all(brain.reply("hi", { signal: new AbortController().signal, deviceId: DEVICE })),
+    ).toEqual([
+      "Let me check.\n\n",
+      { status: "Exploring the codebase" },
+      { status: "Finding files" },
+      { status: "Running command" },
+      { status: "Working" },
+      "Found it.\n\n",
+    ]);
+  });
+
   it("aborts Copilot when the turn is cancelled, and the next reply waits for it to stop", async () => {
     const fake = new FakeCopilotSession();
     fake.idleAfterAbortMs = 30;
@@ -86,7 +120,7 @@ describe("CopilotBrain", () => {
     };
     const { brain } = brainWith(fake);
     const controller = new AbortController();
-    const pieces: string[] = [];
+    const pieces: BrainOutput[] = [];
     for await (const piece of brain.reply("long story", {
       signal: controller.signal,
       deviceId: DEVICE,
@@ -279,5 +313,16 @@ describe("readOnlyPermissions", () => {
     expect(decide(request({ kind: "read", path: "/w", managedApprovalRequired: true })).kind).toBe(
       "reject",
     );
+  });
+});
+
+describe("caption", () => {
+  it("makes a tool title or intent fit one short line", () => {
+    expect(caption("  Running   command… ")).toBe("Running command");
+    expect(caption("Reading files.")).toBe("Reading files");
+    expect(caption("…")).toBeUndefined();
+    const long = caption("Searching the whole repository for every place that calls add");
+    expect(long).toBe("Searching the whole repository…");
+    expect(long?.length).toBeLessThanOrEqual(MAX_STATUS_LENGTH);
   });
 });

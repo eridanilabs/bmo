@@ -59,10 +59,10 @@ ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
 | Device sends `{"type":"listen","state":"detect","text":"<wake word>"}` | Note the wake event; optionally play a chirp | Brief **perk-up** |
 | Device sends `listen` `stop`, or bridge-side VAD detects end of speech | Decode Opus → PCM → STT. Send `{"type":"stt","text":"…"}` | **"Heard you"**: quick happy nod, transcript shown as subtitle |
 | Transcript sent to Copilot (`session.send`) | Send `{"type":"llm","emotion":"thinking"}` | **Thinking / working**: eyes dart side to side, "…" |
-| Copilot tool-call start / progress events | Re-send `thinking` (optionally a short status string as subtitle) | Working animation continues; optional tool name caption |
+| Copilot starts a tool (`tool.execution_start`) or states its intent (`assistant.intent`) | Send `{"type":"llm","emotion":"thinking","status":"Finding files"}`: the runtime's `toolTitle`, trimmed to one short line (`status` is a BMO extension; stock firmware ignores it). Sentence breaks pending before it are spoken now | **Thinking / working** until Copilot writes more text, even while a preamble ("Let me check.") plays; status caption |
 | Copilot streams assistant text deltas | Buffer into sentences. On the first sentence send `{"type":"tts","state":"start"}` | Switch to **Speaking** |
-| Each completed sentence | Send `{"type":"tts","state":"sentence_start","text":"…"}`, then TTS → Opus binary frames | **Speaking**: mouth driven by playback amplitude, subtitle shows sentence |
-| Copilot turn finished (idle event) and audio drained | Send `{"type":"tts","state":"stop"}` (+ optional `llm` emotion like `happy`) | Return to **Idle** (blinking) or **Listening** if in continuous mode |
+| Each completed sentence | Send `{"type":"tts","state":"sentence_start","text":"…"}`, then TTS → Opus binary frames. If the face is `thinking` and Copilot isn't working on a tool, send `{"type":"llm","emotion":"happy"}` | **Speaking**: mouth driven by playback amplitude, subtitle shows sentence |
+| Copilot turn finished (idle event) and audio drained | Send `{"type":"tts","state":"stop"}`. No closing emotion: the firmware sets `neutral` itself on entering listening or idle | Return to **Idle** (blinking) or **Listening** if in continuous mode |
 | Copilot permission request (run command, write file, …) | Speak "Should I run X?" and open a listen window; map "yes"/"no" to the permission callback | **Questioning** face (raised brow, "?") |
 | Device sends `{"type":"abort"}` (tap screen / barge-in) | Cancel the in-flight Copilot turn, stop TTS stream | Back to **Listening** |
 | Error (STT failed, Copilot error, disconnect) | Send `{"type":"alert","status":"…","message":"…","emotion":"sad"}` | **Confused / sad** face with short message |
@@ -72,9 +72,13 @@ ended by the bridge's endpointer (`bridge/src/endpointer.ts`, #85). See
 - **Mouth sync is computed on the device.** The firmware already decodes the TTS Opus stream to PCM.
   It computes an RMS envelope per frame and maps it to mouth openness, so no extra protocol messages
   are needed.
-- **Emotions:** the firmware ships a fixed vocabulary of emotion names (e.g. `neutral`, `happy`, `sad`,
-  `thinking`, `surprised`, `confused`…). The bridge only sends names from that set, and our BMO theme
-  supplies an animation for each.
+- **Emotions:** the firmware ships a fixed vocabulary of 21 emotion names (`noto_emoji` in
+  xiaozhi-fonts: `neutral`, `happy`, `laughing`, `funny`, `sad`, `angry`, `crying`, `loving`,
+  `embarrassed`, `surprised`, `shocked`, `thinking`, `winking`, `cool`, `relaxed`, `delicious`,
+  `kissy`, `confident`, `sleepy`, `silly`, `confused`); any other name shows nothing. The bridge's
+  `llm` and `alert` schemas only accept these (`EMOTIONS` in `bridge/src/protocol.ts`), and our BMO
+  theme supplies an animation for each. The device's speaking state doesn't change the emotion, so
+  the bridge switches from `thinking` to `happy` itself when BMO starts talking.
 - **Spoken-friendly answers:** the Copilot session gets a system message asking for short, conversational
   replies, with code summarized rather than read aloud. The full text is still available on the host
   (logs or optional terminal mirror).

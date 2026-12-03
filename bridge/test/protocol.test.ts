@@ -64,6 +64,7 @@ describe("serializeServerMessage", () => {
     },
     { session_id: "s1", type: "stt", text: "what's in this repo?" },
     { session_id: "s1", type: "llm", emotion: "thinking" },
+    { session_id: "s1", type: "llm", emotion: "thinking", status: "Finding files" },
     { session_id: "s1", type: "tts", state: "start" },
     { session_id: "s1", type: "tts", state: "sentence_start", text: "Here's what I found." },
     { session_id: "s1", type: "tts", state: "stop" },
@@ -83,6 +84,18 @@ describe("serializeServerMessage", () => {
   it("throws on a message the device would reject", () => {
     const bad = { session_id: "s1", type: "tts", state: "sentence_start" } as ServerMessage;
     expect(() => serializeServerMessage(bad)).toThrow();
+  });
+
+  it("only sends emotion names the firmware can show", () => {
+    const llm = { type: "llm", emotion: "robot_2" } as unknown as ServerMessage;
+    const alert = {
+      type: "alert",
+      status: "Error",
+      message: "x",
+      emotion: "",
+    } as unknown as ServerMessage;
+    expect(() => serializeServerMessage(llm)).toThrow();
+    expect(() => serializeServerMessage(alert)).toThrow();
   });
 });
 

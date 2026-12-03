@@ -1,7 +1,8 @@
 import type { SessionEvent } from "@github/copilot-sdk";
-import type { Brain, BrainContext } from "../brain.js";
+import type { Brain, BrainContext, BrainOutput, BrainStatus } from "../brain.js";
 import type { Logger } from "../logger.js";
 import type { CopilotSessions } from "./sessions.js";
+import { caption, toolStatus } from "./tool-status.js";
 
 export class CopilotError extends Error {
   override name = "CopilotError";
@@ -31,7 +32,8 @@ export interface CopilotBrainOptions {
  * - Each assistant message (e.g. "Let me run the tests." before tool calls, then the summary) ends
  *   with a paragraph break as soon as it's complete, so its last sentence is spoken while Copilot
  *   works on, rather than held back by the sentence chunker.
- * - Reasoning, tool output and sub-agents' messages aren't streamed.
+ * - Reasoning, tool output and sub-agents' messages aren't streamed. Each tool Copilot starts (and
+ *   its stated intent) is yielded as a status with a short caption, e.g. "Finding files".
  * - Aborting the turn's signal calls `session.abort()`. The device's next reply waits for the
  *   aborted one to go idle, so their text can't mix.
  * - A `session.error` event fails the reply. If sending fails or the runtime stops answering the
@@ -47,7 +49,7 @@ export class CopilotBrain implements Brain {
     this.#options = options;
   }
 
-  async *reply(text: string, { signal, deviceId }: BrainContext): AsyncIterable<string> {
+  async *reply(text: string, { signal, deviceId }: BrainContext): AsyncIterable<BrainOutput> {
     const { logger, sessions } = this.#options;
     // A function, as TypeScript doesn't know `aborted` can change across an await.
     const cancelled = () => signal.aborted;
@@ -56,7 +58,7 @@ export class CopilotBrain implements Brain {
     const session = await sessions.get(deviceId);
     if (cancelled()) return;
 
-    const stream = new TextStream();
+    const stream = new OutputStream();
     let markSettled!: () => void;
     const settled = new Promise<void>((resolve) => {
       markSettled = resolve;
@@ -88,9 +90,17 @@ export class CopilotBrain implements Brain {
           if (unbroken) stream.push("\n\n");
           unbroken = false;
           return;
-        case "tool.execution_start":
+        case "tool.execution_start": {
           logger.info({ tool: event.data.toolName }, "copilot: running tool");
+          const status = toolStatus(event.data);
+          if (status) stream.status(status);
           return;
+        }
+        case "assistant.intent": {
+          const status = caption(event.data.intent);
+          if (status) stream.status(status);
+          return;
+        }
         case "session.error":
           logger.error(
             { errorType: event.data.errorType, statusCode: event.data.statusCode },
@@ -198,20 +208,25 @@ export class CopilotBrain implements Brain {
   }
 }
 
-/** Text pushed by event handlers, read with `for await`. Pending pieces are yielded joined. */
-class TextStream implements AsyncIterable<string> {
-  #pieces: string[] = [];
+/**
+ * Text and statuses pushed by event handlers, read with `for await` in order. Consecutive pending
+ * text pieces are yielded joined.
+ */
+class OutputStream implements AsyncIterable<BrainOutput> {
+  #pieces: BrainOutput[] = [];
   #ended = false;
   #error: { err: unknown } | undefined;
   #wake: (() => void) | undefined;
 
   push(text: string): void {
-    if (this.#ended) return;
-    this.#pieces.push(text);
-    this.#notify();
+    this.#add(text);
   }
 
-  /** No more text: the session went idle, or the turn was aborted. */
+  status(status: string): void {
+    this.#add({ status } satisfies BrainStatus);
+  }
+
+  /** No more output: the session went idle, or the turn was aborted. */
   end(): void {
     this.#ended = true;
     this.#notify();
@@ -224,10 +239,11 @@ class TextStream implements AsyncIterable<string> {
     this.#notify();
   }
 
-  async *[Symbol.asyncIterator](): AsyncIterator<string> {
+  async *[Symbol.asyncIterator](): AsyncIterator<BrainOutput> {
     for (;;) {
-      if (this.#pieces.length) {
-        yield this.#pieces.splice(0).join("");
+      const next = this.#take();
+      if (next !== undefined) {
+        yield next;
         continue;
       }
       if (this.#error) throw this.#error.err;
@@ -236,6 +252,24 @@ class TextStream implements AsyncIterable<string> {
         this.#wake = resolve;
       });
     }
+  }
+
+  /** The next status, or all text up to the next status. */
+  #take(): BrainOutput | undefined {
+    const first = this.#pieces[0];
+    if (first === undefined || typeof first !== "string") return this.#pieces.shift();
+    let text = "";
+    for (let next = this.#pieces[0]; typeof next === "string"; next = this.#pieces[0]) {
+      text += next;
+      this.#pieces.shift();
+    }
+    return text;
+  }
+
+  #add(piece: BrainOutput): void {
+    if (this.#ended) return;
+    this.#pieces.push(piece);
+    this.#notify();
   }
 
   #notify(): void {

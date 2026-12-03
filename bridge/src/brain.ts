@@ -5,12 +5,23 @@ export interface BrainContext {
 }
 
 /**
+ * The brain started on something that takes a while before it says more (e.g. Copilot running a
+ * tool), with a short caption for the device's face, e.g. "Finding files".
+ */
+export interface BrainStatus {
+  status: string;
+}
+
+/** Part of a reply: Markdown text, or a status update between pieces of text, in order. */
+export type BrainOutput = string | BrainStatus;
+
+/**
  * Whatever answers the user: Copilot (#36), or `EchoBrain` for testing the voice loop. A reply is
  * streamed as Markdown text deltas, which the turn pipeline splits into sentences and speaks as they
- * arrive.
+ * arrive, with optional status updates in between.
  */
 export interface Brain {
-  reply(text: string, context: BrainContext): AsyncIterable<string>;
+  reply(text: string, context: BrainContext): AsyncIterable<BrainOutput>;
 }
 
 /** Says back what it heard. Exercises the whole turn pipeline without Copilot. */

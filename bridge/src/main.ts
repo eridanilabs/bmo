@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { ConfigError, describeConfig, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
+import { SessionRecorder } from "./recorder.js";
+import { DOWNLINK_AUDIO } from "./device-socket.js";
 import { createBridgeServer } from "./server.js";
 import { DeviceSession } from "./session.js";
 import { VERSION } from "./version.js";
@@ -28,7 +30,18 @@ if (!config.deviceToken) {
 // Until the turn pipeline exists (#31) sessions only log what the device sends.
 const bridge = createBridgeServer(config, logger, {
   onDevice: (conn) => {
-    new DeviceSession(conn, {});
+    const { recordDir } = config;
+    const tap = recordDir
+      ? new SessionRecorder({
+          dir: recordDir,
+          deviceId: conn.deviceId,
+          sessionId: conn.sessionId,
+          uplinkSampleRate: conn.hello.audio_params.sample_rate,
+          downlinkSampleRate: DOWNLINK_AUDIO.sample_rate,
+          logger: conn.logger,
+        })
+      : undefined;
+    new DeviceSession(conn, {}, tap ? { tap } : {});
   },
 });
 const addr = await bridge.listen();

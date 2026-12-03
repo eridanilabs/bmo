@@ -32,6 +32,7 @@ const envSchema = z.object({
   COPILOT_WORKDIR: z.preprocess(emptyToUndefined, z.string().optional()),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
+  RECORD_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).default("info")),
 });
 
@@ -54,6 +55,8 @@ export interface Config {
   sttUrl: string;
   /** Text-to-speech server base URL. */
   ttsUrl: string;
+  /** Absolute directory to save each session's audio to as WAV (debugging). Unset: off. */
+  recordDir: string | undefined;
   logLevel: LogLevel;
 }
 
@@ -93,6 +96,7 @@ export function loadConfig(
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
     sttUrl: e.STT_URL,
     ttsUrl: e.TTS_URL,
+    recordDir: e.RECORD_DIR === undefined ? undefined : path.resolve(cwd, e.RECORD_DIR),
     logLevel: e.LOG_LEVEL,
   };
 }

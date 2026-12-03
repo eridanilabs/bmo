@@ -2,6 +2,7 @@ import type { RawData } from "ws";
 import { WebSocket } from "ws";
 import type { DeviceConnection } from "./device-socket.js";
 import type { Logger } from "./logger.js";
+import type { AudioTap } from "./recorder.js";
 import {
   readDeviceMessage,
   type AbortMessage,
@@ -39,6 +40,8 @@ export interface SessionHandlers {
 export interface SessionOptions {
   /** Cap on buffered frames per utterance. Default 1000 (60 s at 60 ms per frame). */
   maxUtteranceFrames?: number;
+  /** Sees all uplink and downlink audio, e.g. a SessionRecorder (RECORD_DIR). */
+  tap?: AudioTap;
 }
 
 const DEFAULT_MAX_UTTERANCE_FRAMES = 1000;
@@ -57,6 +60,7 @@ export class DeviceSession {
   private readonly conn: DeviceConnection;
   private readonly handlers: SessionHandlers;
   private readonly maxFrames: number;
+  private readonly tap: AudioTap | undefined;
   private _state: SessionState = "idle";
   private _mode: ListenMode | undefined;
   private frames: Buffer[] = [];
@@ -71,6 +75,7 @@ export class DeviceSession {
     this.sessionId = conn.sessionId;
     this.logger = conn.logger;
     this.maxFrames = options.maxUtteranceFrames ?? DEFAULT_MAX_UTTERANCE_FRAMES;
+    this.tap = options.tap;
 
     conn.ws.on("message", (data: RawData, isBinary: boolean) => {
       if (isBinary) this.onAudio(toBuffer(data));
@@ -105,6 +110,7 @@ export class DeviceSession {
   /** Sends one downlink Opus packet (24 kHz, 60 ms). Dropped if the socket is not open. */
   sendAudio(frame: Buffer): void {
     if (!this.isOpen) return;
+    this.tap?.downlink(frame);
     this.conn.ws.send(frame, { binary: true });
   }
 
@@ -187,6 +193,7 @@ export class DeviceSession {
   }
 
   private onAudio(frame: Buffer) {
+    this.tap?.uplink(frame);
     if (this._state !== "listening") {
       this.droppedIdleFrames++;
       if (this.droppedIdleFrames === 1 || this.droppedIdleFrames % 100 === 0) {
@@ -218,6 +225,14 @@ export class DeviceSession {
     this.frames = [];
     this._state = "idle";
     this.call("onClose");
+    if (this.tap) {
+      const tap = this.tap;
+      Promise.resolve()
+        .then(() => tap.close())
+        .catch((err: unknown) => {
+          this.logger.error({ err }, "session: audio tap failed to close");
+        });
+    }
   }
 
   /** Runs a handler, logging (not propagating) sync throws and async rejections. */

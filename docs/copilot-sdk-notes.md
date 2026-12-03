@@ -180,5 +180,9 @@ Observed:
   - Text in several `assistant.message`s, before and after tools, all flows into the same
     `SentenceChunker`.
 - **#40 face:** map the events as in [Events](#events) above.
-- **#42 permissions:** until voice confirmation exists, approve `read`, reject everything else with
-  feedback, and let Copilot say it couldn't. `managedApprovalRequired` must never be auto-approved.
+- **#42 permissions:** implemented in #43 as a configurable policy (allow `read`, ask about
+  `shell`/`write`/`url`, decline the rest, plus deny rules). See the bridge README's "Permissions"
+  section. `managedApprovalRequired` always needs a human. For #44, a spoken "yes" to a managed
+  request should be returned as an attributed result
+  (`createAttributedPermissionResult(result, {outcome, source, surface})`), so the runtime records it
+  as a human response.

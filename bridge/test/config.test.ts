@@ -30,6 +30,15 @@ describe("loadConfig", () => {
         prerollMs: 300,
         bargeIn: { enabled: false, marginDb: 18, startMs: 400 },
       },
+      permissions: {
+        allow: ["read"],
+        ask: ["shell", "write", "url"],
+        deny: [
+          { kind: "shell", pattern: "sudo *" },
+          { kind: "shell", pattern: "rm -rf *" },
+          { kind: "shell", pattern: "git push*" },
+        ],
+      },
       loopback: false,
       recordDir: undefined,
       logLevel: "info",
@@ -61,6 +70,9 @@ describe("loadConfig", () => {
         VAD_MIN_DB: "-60",
         VAD_SILENCE_MS: "900",
         BARGE_IN: "true",
+        PERMISSIONS_ALLOW: "read,mcp",
+        PERMISSIONS_ASK: "",
+        PERMISSIONS_DENY: "none",
         BARGE_IN_MARGIN_DB: "15",
         LOG_LEVEL: "debug",
       },
@@ -82,6 +94,7 @@ describe("loadConfig", () => {
         startMs: 180,
         bargeIn: { enabled: true, marginDb: 15, startMs: 400 },
       },
+      permissions: { allow: ["read", "mcp"], ask: ["shell", "write", "url"], deny: [] },
       logLevel: "debug",
     });
   });
@@ -97,6 +110,9 @@ describe("loadConfig", () => {
     [{ VAD_MIN_DB: "10" }, "VAD_MIN_DB"],
     [{ LOOPBACK: "yes" }, "LOOPBACK"],
     [{ BARGE_IN: "on" }, "BARGE_IN"],
+    [{ PERMISSIONS_ASK: "shell,exec" }, "PERMISSIONS_ASK"],
+    [{ PERMISSIONS_DENY: "shell:" }, "PERMISSIONS_DENY"],
+    [{ PERMISSIONS_ALLOW: "read,shell" }, "both allowed and asked: shell"],
     [{ VAD_SILENCE_MS: "-1" }, "VAD_SILENCE_MS"],
   ])("rejects invalid %o", (env, key) => {
     expect(() => loadConfig(env, opts)).toThrow(ConfigError);

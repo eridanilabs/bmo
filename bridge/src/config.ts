@@ -2,6 +2,14 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { DEFAULT_VAD_CONFIG } from "./audio/vad.js";
+import {
+  DEFAULT_PERMISSION_POLICY,
+  PermissionPolicy,
+  formatDenyRule,
+  parseDenyRules,
+  parseKinds,
+  type PermissionPolicyConfig,
+} from "./copilot/permission-policy.js";
 import { DEFAULT_BARGE_IN, type EndpointerConfig } from "./endpointer.js";
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
@@ -23,6 +31,26 @@ const flag = () =>
       .enum(["0", "1", "false", "true"])
       .default("0")
       .transform((v) => v === "1" || v === "true"),
+  );
+
+/**
+ * A comma-separated list parsed by `parse`, which throws with a message on bad input. Empty means
+ * the default, `none` an empty list.
+ */
+const list = <T>(def: string, parse: (v: string) => T) =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .default(def)
+      .transform((v, ctx) => {
+        try {
+          return parse(v.trim() === "none" ? "" : v);
+        } catch (err) {
+          ctx.addIssue({ code: "custom", message: (err as Error).message });
+          return z.NEVER;
+        }
+      }),
   );
 
 const envSchema = z.object({
@@ -51,6 +79,12 @@ const envSchema = z.object({
   GH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
   GITHUB_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
   COPILOT_MODEL: z.preprocess(emptyToUndefined, z.string().optional()),
+  PERMISSIONS_ALLOW: list(DEFAULT_PERMISSION_POLICY.allow.join(","), parseKinds),
+  PERMISSIONS_ASK: list(DEFAULT_PERMISSION_POLICY.ask.join(","), parseKinds),
+  PERMISSIONS_DENY: list(
+    DEFAULT_PERMISSION_POLICY.deny.map(formatDenyRule).join(","),
+    parseDenyRules,
+  ),
   BRAIN: z.preprocess(emptyToUndefined, z.enum(["copilot", "echo"]).default("copilot")),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   STT_TIMEOUT_MS: ms(15_000),
@@ -105,6 +139,8 @@ export interface Config {
   copilotModel: string | undefined;
   /** What answers: GitHub Copilot, or `echo` (repeats the transcript; no Copilot needed). */
   brain: "copilot" | "echo";
+  /** Which Copilot permission requests are approved, asked about or declined. */
+  permissions: PermissionPolicyConfig;
   /** whisper.cpp server base URL. */
   sttUrl: string;
   /** Per-utterance speech-to-text timeout. */
@@ -150,6 +186,18 @@ export function loadConfig(
     throw new ConfigError(`Invalid bridge configuration:\n${details}`);
   }
   const e = parsed.data;
+  const permissions = {
+    allow: e.PERMISSIONS_ALLOW,
+    ask: e.PERMISSIONS_ASK,
+    deny: e.PERMISSIONS_DENY,
+  };
+  try {
+    new PermissionPolicy(permissions);
+  } catch (err) {
+    throw new ConfigError(
+      `Invalid bridge configuration:\n  PERMISSIONS_ALLOW/PERMISSIONS_ASK: ${(err as Error).message}`,
+    );
+  }
   const cwd = opts.cwd ?? process.cwd();
   return {
     port: e.PORT,
@@ -161,6 +209,7 @@ export function loadConfig(
     copilotToken: e.COPILOT_GITHUB_TOKEN ?? e.GH_TOKEN ?? e.GITHUB_TOKEN,
     copilotModel: e.COPILOT_MODEL,
     brain: e.BRAIN,
+    permissions,
     sttUrl: e.STT_URL,
     sttTimeoutMs: e.STT_TIMEOUT_MS,
     ttsUrl: e.TTS_URL,

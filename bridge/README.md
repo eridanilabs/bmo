@@ -132,9 +132,8 @@ transcript to the device's Copilot session and streams the reply:
 - A Copilot error fails the turn (sad alert). So does a failed send or the runtime going away
   (`client.ping()` every 5 s during a reply), which also drop the cached session so the next turn
   reconnects and restarts the runtime.
-- Until the approval flow lands (#42/#43), the permission policy (`src/copilot/permissions.ts`) is
-  read-only: Copilot may read files, and anything else (shell, writes, URLs, MCP) is declined with
-  a note asking Copilot to tell the user what it wanted to do.
+- Permission requests go through a configurable policy (`src/copilot/permission-policy.ts`), see
+  [Permissions](#permissions).
 
 Try it with the speech servers running (and the [Copilot setup](#copilot-sessions)):
 
@@ -145,6 +144,43 @@ npm run fake-device -- --wav test/fixtures/jfk-5s.wav --mode realtime --out repl
 
 `test/turn.test.ts` covers the pipeline with stub services, and runs one real turn through
 whisper-server and Piper when both are up.
+
+### Permissions
+
+Each Copilot permission request has a `kind` (`shell`, `write`, `read`, `url`, `mcp`, `memory`,
+`custom-tool`, `hook`, `workflow`, `extension-*`). `PermissionPolicy` decides in this order:
+
+1. **Deny** if a `PERMISSIONS_DENY` rule matches, or the kind is in neither `PERMISSIONS_ALLOW` nor
+   `PERMISSIONS_ASK`.
+2. **Ask** if organisation policy says a human must decide (`managedApprovalRequired`). This is
+   never auto-approved.
+3. **Allow** if the kind is in `PERMISSIONS_ALLOW` (default `read`); otherwise **ask** (default
+   `shell,write,url`).
+
+Deny rules are `kind` (the whole kind) or `kind:glob`, where `*` is any text and `?` one character.
+The glob must match the whole subject:
+
+- `shell`: the command line or any one command in it, e.g. `rm -rf build` in
+  `cd /w && rm -rf build`.
+- `write`, `read`: the path as given or resolved (so a symlink doesn't get around a rule).
+- `url`: the URL.
+- `mcp`: `server/tool`.
+- `custom-tool`, `hook`: the tool name.
+
+Other kinds have nothing to match, so they only take bare rules (`memory`), and a pattern for them
+is a config error.
+
+The defaults are `shell:sudo *,shell:rm -rf *,shell:git push*`. They are a convenience, not a
+sandbox: a determined command can get around a glob, and asking is what keeps you in control.
+
+The policy only sees requests the Copilot runtime makes. Like the Copilot CLI, the runtime runs
+shell commands it can tell are read-only (e.g. `git status`, `ls`) without asking, so these work
+even though `shell` is in the ask list.
+
+`src/copilot/permissions.ts` turns the decision into the SDK's answer. Denied requests are rejected
+with feedback telling Copilot not to retry and to tell the user what it wanted to do. Until spoken
+confirmation lands (#44), requests that need a yes are declined the same way, with a note that
+BMO can't ask yet.
 
 ### End-of-speech detection
 
@@ -325,34 +361,37 @@ curl http://localhost:8000/healthz
 Read from environment variables. On startup the bridge loads `.env` from the current directory if it
 exists (or the file named by `ENV_FILE`). Invalid values make it exit with status 1 and a message.
 
-| Variable               | Default                 | Meaning                                                                                                                                                               |
-| ---------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                 | `8000`                  | HTTP (OTA) and WebSocket port                                                                                                                                         |
-| `HOST`                 | `0.0.0.0`               | Listen address                                                                                                                                                        |
-| `PUBLIC_HOST`          | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                                                                                           |
-| `DEVICE_TOKEN`         | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                                                       |
-| `ALLOWED_DEVICES`      | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated                            |
-| `BRAIN`                | `copilot`               | `copilot` answers with GitHub Copilot; `echo` repeats the transcript back (no Copilot needed)                                                                         |
-| `COPILOT_WORKDIR`      | current directory       | Directory Copilot works in                                                                                                                                            |
-| `COPILOT_GITHUB_TOKEN` | unset                   | GitHub token for Copilot, e.g. `$(gh auth token)`. Falls back to `GH_TOKEN`, then `GITHUB_TOKEN`. Unset: the Copilot CLI's logged-in user, which needs an OS keychain |
-| `COPILOT_MODEL`        | Copilot's default       | Copilot model ID, e.g. `claude-sonnet-5.5`                                                                                                                            |
-| `STT_URL`              | `http://127.0.0.1:8080` | whisper.cpp server (`scripts/whisper-server.sh`)                                                                                                                      |
-| `STT_TIMEOUT_MS`       | `15000`                 | Speech-to-text timeout per utterance                                                                                                                                  |
-| `TTS_URL`              | `http://127.0.0.1:5000` | Piper server                                                                                                                                                          |
-| `TTS_VOICE`            | unset                   | Piper voice name, e.g. `en_US-ljspeech-medium`. Unset: the voice `piper-server.sh` was started with                                                                   |
-| `TTS_TIMEOUT_MS`       | `15000`                 | Text-to-speech timeout per sentence                                                                                                                                   |
-| `VAD_MIN_DB`           | `-55`                   | Frames quieter than this (dBFS) are never speech                                                                                                                      |
-| `VAD_MARGIN_DB`        | `12`                    | dB above the noise floor a frame must be to count as speech                                                                                                           |
-| `VAD_START_MS`         | `180`                   | Voiced time before speech counts as started                                                                                                                           |
-| `VAD_SILENCE_MS`       | `800`                   | Trailing silence that ends an utterance                                                                                                                               |
-| `VAD_MAX_SPEECH_MS`    | `30000`                 | Longest utterance                                                                                                                                                     |
-| `VAD_NO_SPEECH_MS`     | `10000`                 | Silence before "no speech" is reported                                                                                                                                |
-| `VAD_PREROLL_MS`       | `300`                   | Audio kept from before speech started                                                                                                                                 |
-| `BARGE_IN`             | `0`                     | `1`: the user talking over a reply stops it (realtime mode). See [Barge-in](../docs/audio.md#barge-in-41)                                                             |
-| `BARGE_IN_MARGIN_DB`   | `18`                    | dB above the noise floor that counts as talking over BMO                                                                                                              |
-| `BARGE_IN_START_MS`    | `400`                   | Time talking over BMO before the reply stops                                                                                                                          |
-| `RECORD_DIR`           | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                                                  |
-| `LOOPBACK`             | `0`                     | `1` plays each utterance back to the device (see [Playback and loopback](#playback-and-loopback))                                                                     |
-| `LOG_LEVEL`            | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                        |
+| Variable               | Default                         | Meaning                                                                                                                                                               |
+| ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                 | `8000`                          | HTTP (OTA) and WebSocket port                                                                                                                                         |
+| `HOST`                 | `0.0.0.0`                       | Listen address                                                                                                                                                        |
+| `PUBLIC_HOST`          | first LAN IPv4                  | Host/IP the device uses to reach the bridge                                                                                                                           |
+| `DEVICE_TOKEN`         | unset                           | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                                                       |
+| `ALLOWED_DEVICES`      | unset                           | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated                            |
+| `BRAIN`                | `copilot`                       | `copilot` answers with GitHub Copilot; `echo` repeats the transcript back (no Copilot needed)                                                                         |
+| `PERMISSIONS_ALLOW`    | `read`                          | Permission kinds Copilot may use without asking (see [Permissions](#permissions)). `none`: no kinds                                                                   |
+| `PERMISSIONS_ASK`      | `shell,write,url`               | Kinds that need your yes. Other kinds are declined                                                                                                                    |
+| `PERMISSIONS_DENY`     | see [Permissions](#permissions) | Comma-separated `kind` or `kind:glob` rules that are always declined. `none`: no rules                                                                                |
+| `COPILOT_WORKDIR`      | current directory               | Directory Copilot works in                                                                                                                                            |
+| `COPILOT_GITHUB_TOKEN` | unset                           | GitHub token for Copilot, e.g. `$(gh auth token)`. Falls back to `GH_TOKEN`, then `GITHUB_TOKEN`. Unset: the Copilot CLI's logged-in user, which needs an OS keychain |
+| `COPILOT_MODEL`        | Copilot's default               | Copilot model ID, e.g. `claude-sonnet-5.5`                                                                                                                            |
+| `STT_URL`              | `http://127.0.0.1:8080`         | whisper.cpp server (`scripts/whisper-server.sh`)                                                                                                                      |
+| `STT_TIMEOUT_MS`       | `15000`                         | Speech-to-text timeout per utterance                                                                                                                                  |
+| `TTS_URL`              | `http://127.0.0.1:5000`         | Piper server                                                                                                                                                          |
+| `TTS_VOICE`            | unset                           | Piper voice name, e.g. `en_US-ljspeech-medium`. Unset: the voice `piper-server.sh` was started with                                                                   |
+| `TTS_TIMEOUT_MS`       | `15000`                         | Text-to-speech timeout per sentence                                                                                                                                   |
+| `VAD_MIN_DB`           | `-55`                           | Frames quieter than this (dBFS) are never speech                                                                                                                      |
+| `VAD_MARGIN_DB`        | `12`                            | dB above the noise floor a frame must be to count as speech                                                                                                           |
+| `VAD_START_MS`         | `180`                           | Voiced time before speech counts as started                                                                                                                           |
+| `VAD_SILENCE_MS`       | `800`                           | Trailing silence that ends an utterance                                                                                                                               |
+| `VAD_MAX_SPEECH_MS`    | `30000`                         | Longest utterance                                                                                                                                                     |
+| `VAD_NO_SPEECH_MS`     | `10000`                         | Silence before "no speech" is reported                                                                                                                                |
+| `VAD_PREROLL_MS`       | `300`                           | Audio kept from before speech started                                                                                                                                 |
+| `BARGE_IN`             | `0`                             | `1`: the user talking over a reply stops it (realtime mode). See [Barge-in](../docs/audio.md#barge-in-41)                                                             |
+| `BARGE_IN_MARGIN_DB`   | `18`                            | dB above the noise floor that counts as talking over BMO                                                                                                              |
+| `BARGE_IN_START_MS`    | `400`                           | Time talking over BMO before the reply stops                                                                                                                          |
+| `RECORD_DIR`           | unset                           | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                                                  |
+| `LOOPBACK`             | `0`                             | `1` plays each utterance back to the device (see [Playback and loopback](#playback-and-loopback))                                                                     |
+| `LOG_LEVEL`            | `info`                          | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                                                        |
 
 The tokens are masked in logs.

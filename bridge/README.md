@@ -86,6 +86,35 @@ dropped. Until the turn pipeline lands (#31), sessions only log what they receiv
 See [docs/audio.md](../docs/audio.md) for the formats and why this Opus library was chosen.
 `OPUS_FORCE_WASM=1` forces the WASM build of libopus instead of the native one.
 
+### Fake device
+
+`src/fake-device.ts` speaks the same OTA and WebSocket dialogue as the firmware, so the bridge can be
+tested without the board. `FakeDevice` is used by the integration tests (`test/fake-device.test.ts`).
+The CLI wraps it:
+
+```sh
+arecord -f S16_LE -r 16000 -c 1 -d 4 hello.wav    # or any 16-bit PCM WAV
+npm run fake-device -- --wav hello.wav             # bridge at http://127.0.0.1:8000
+npm run fake-device -- --help                      # all options
+```
+
+It performs the OTA check, connects with the token from the reply, sends `listen start`, streams the
+WAV as 60 ms Opus frames in real time (`--fast` to skip pacing), then sends `listen stop` (manual
+mode) or streams `--tail` ms of silence (`--mode auto|realtime`, for server-side end-of-speech
+detection). JSON messages from the bridge are printed to stdout, one per line. When `tts stop`
+arrives, or after `--timeout` seconds, any reply audio is saved to `reply.wav` (`--out`).
+
+The fake device uses `Device-Id` `02:b0:00:00:00:01`. Add it to `ALLOWED_DEVICES` if that is set,
+or pass `--device-id`.
+
+### Session recordings
+
+Set `RECORD_DIR` to save each session's audio for debugging. When a session closes, the bridge writes
+`<time>_<mac>_<session>_uplink.wav` (16 kHz, what the device sent) and `..._downlink.wav` (24 kHz,
+what the bridge played) to that directory. Frames are concatenated, so pauses between utterances are
+not kept. Recordings contain whatever the microphone heard: keep them local and delete them when
+done.
+
 ## Requirements
 
 Node.js `>=22.12` (pinned via [mise](../docs/dev-setup.md)). Prefix commands with `mise exec --` if mise
@@ -101,15 +130,16 @@ npm run dev            # watch mode with pretty logs
 curl http://localhost:8000/healthz
 ```
 
-| Script                            | What it does                                                             |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `npm run dev`                     | Run `src/main.ts` with tsx in watch mode, logs piped through pino-pretty |
-| `npm run build`                   | Compile to `dist/`                                                       |
-| `npm start`                       | Run the compiled `dist/main.js`                                          |
-| `npm test`                        | Run vitest once (`npm run test:watch` to watch)                          |
-| `npm run typecheck`               | `tsc --noEmit` over src and tests                                        |
-| `npm run lint`                    | ESLint (typescript-eslint strict, type-checked)                          |
-| `npm run format` / `format:check` | Prettier                                                                 |
+| Script                            | What it does                                                                  |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| `npm run dev`                     | Run `src/main.ts` with tsx in watch mode, logs piped through pino-pretty      |
+| `npm run build`                   | Compile to `dist/`                                                            |
+| `npm start`                       | Run the compiled `dist/main.js`                                               |
+| `npm run fake-device -- --wav f`  | Play a WAV to the bridge as the board would (see [Fake device](#fake-device)) |
+| `npm test`                        | Run vitest once (`npm run test:watch` to watch)                               |
+| `npm run typecheck`               | `tsc --noEmit` over src and tests                                             |
+| `npm run lint`                    | ESLint (typescript-eslint strict, type-checked)                               |
+| `npm run format` / `format:check` | Prettier                                                                      |
 
 ## Configuration
 
@@ -126,6 +156,7 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `COPILOT_WORKDIR` | current directory       | Directory Copilot works in                                                                                                                 |
 | `STT_URL`         | `http://127.0.0.1:8080` | whisper.cpp server                                                                                                                         |
 | `TTS_URL`         | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
+| `RECORD_DIR`      | unset                   | Directory to save each session's uplink and downlink audio to as WAV (see [Session recordings](#session-recordings))                       |
 | `LOG_LEVEL`       | `info`                  | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                             |
 
 The token is masked in logs.

@@ -14,6 +14,7 @@ describe("loadConfig", () => {
       copilotWorkdir: "/srv/bmo",
       sttUrl: "http://127.0.0.1:8080",
       ttsUrl: "http://127.0.0.1:5000",
+      recordDir: undefined,
       logLevel: "info",
     });
   });
@@ -36,6 +37,7 @@ describe("loadConfig", () => {
         DEVICE_TOKEN: "0123456789abcdef",
         ALLOWED_DEVICES: "28:84:85:A2:4D:68, aa:bb:cc:dd:ee:ff",
         COPILOT_WORKDIR: "projects/demo",
+        RECORD_DIR: "recordings",
         LOG_LEVEL: "debug",
       },
       opts,
@@ -46,6 +48,7 @@ describe("loadConfig", () => {
       deviceToken: "0123456789abcdef",
       allowedDevices: ["28:84:85:a2:4d:68", "aa:bb:cc:dd:ee:ff"],
       copilotWorkdir: "/srv/bmo/projects/demo",
+      recordDir: "/srv/bmo/recordings",
       logLevel: "debug",
     });
   });

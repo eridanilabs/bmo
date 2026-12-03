@@ -155,7 +155,16 @@ See [docs/audio.md](../docs/audio.md) for the formats and why this Opus library 
 `sentence_start` with the text to show), a short delay so the device has entered its speaking state
 (audio arriving earlier is dropped), frames paced to real time with a few frames of prebuffer (the
 device queues at most 20 and drops the rest), then `tts stop` once the last frame has played. An
-abort, a closed session or a failing source still ends with `tts stop`.
+abort, a closed session or a failing source still ends with `tts stop`. The source can mix in
+sentence marks; each one's `sentence_start` is sent when the audio before it has played, so the text on
+screen follows the speech.
+
+`src/speech-queue.ts` speaks a reply as it streams in. `SpeechQueue.push()` queues a sentence,
+synthesis runs up to two sentences ahead, and every sentence plays in order inside one
+`tts start` … `tts stop`. `end()` resolves once everything has played. `flush()` (for the device's
+`abort`) cancels synthesis and sends `tts stop` immediately; the device then plays at most the few
+frames it already has buffered. With Piper on the dev machine the first audio goes out about 125 ms
+after the first sentence is pushed, 100 ms of which is the firmware's start delay.
 
 `LOOPBACK=1` plays every utterance straight back to the device, which tests the whole audio path
 (mic → end-of-speech detection → Opus → speaker) without STT or TTS. Listening pauses during

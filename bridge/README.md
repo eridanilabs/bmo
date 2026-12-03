@@ -81,6 +81,16 @@ bridge ends the utterance itself by calling `endUtterance()` (see
 dropped. Until the turn pipeline lands (#31), each utterance is transcribed and the text shown on the
 device (see [Speech-to-text](#speech-to-text)).
 
+### Conversation turns
+
+`src/turn-state.ts` tracks each device's conversation state: `idle` → `listening` → `transcribing` →
+`thinking` → `speaking`, then back to `listening` (auto/realtime mode) or `idle` (manual mode), the
+same place the firmware goes after `tts stop`. Errors and the device's `abort` end the turn the same
+way. Events that don't fit the current state, such as a late transcript from an aborted turn, are
+logged and ignored. `listen_start` is accepted in any state. Each utterance starts a new turn number
+so async work can check that its turn is still current. The machine has no side effects; the turn
+pipeline reacts to its transitions.
+
 ### End-of-speech detection
 
 `src/endpointer.ts` (`Endpointer`) ends utterances in `auto` and `realtime` modes. It decodes each

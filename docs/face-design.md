@@ -200,8 +200,12 @@ those show the nearest preset or idle for now.
 
 The mouth follows what BMO is actually saying (#55):
 
-1. The audio service computes the RMS of each decoded output frame (60 ms) and publishes a smoothed
-   level at about 30 Hz (#56).
+1. The audio service writes each decoded frame (60 ms) to the codec in 20 ms pieces and publishes
+   each piece's RMS in dBFS (`AudioService::GetOutputLevel()`, −100 when nothing is playing) just
+   before writing it, 50 times a second (#56). The level published is the piece the speaker is
+   playing: the codec's DMA buffers hold 60 ms (6 × 240 frames at 24 kHz) ahead of it, so it's the
+   piece three back. After each stretch of playback the log shows `Playback level: N pieces, M
+   voiced, mean X dBFS, peak Y dBFS` (voiced: above −60 dBFS), for tuning step 2.
 2. The renderer maps it to `mouth.open` (#57): `open = clamp((dBFS + 50) / 35, 0, 1)`, so −50 dBFS
    and below is closed and −15 dBFS is fully open. Smoothing: 40 ms attack, 120 ms release, so
    syllables show and the mouth doesn't flicker.

@@ -41,6 +41,7 @@ const envSchema = z.object({
   GH_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
   GITHUB_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
   COPILOT_MODEL: z.preprocess(emptyToUndefined, z.string().optional()),
+  BRAIN: z.preprocess(emptyToUndefined, z.enum(["copilot", "echo"]).default("copilot")),
   STT_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:8080")),
   STT_TIMEOUT_MS: ms(15_000),
   TTS_URL: z.preprocess(emptyToUndefined, z.url().default("http://127.0.0.1:5000")),
@@ -92,6 +93,8 @@ export interface Config {
   copilotToken: string | undefined;
   /** Copilot model ID. Unset: Copilot's default. */
   copilotModel: string | undefined;
+  /** What answers: GitHub Copilot, or `echo` (repeats the transcript; no Copilot needed). */
+  brain: "copilot" | "echo";
   /** whisper.cpp server base URL. */
   sttUrl: string;
   /** Per-utterance speech-to-text timeout. */
@@ -147,6 +150,7 @@ export function loadConfig(
     copilotWorkdir: path.resolve(cwd, e.COPILOT_WORKDIR ?? "."),
     copilotToken: e.COPILOT_GITHUB_TOKEN ?? e.GH_TOKEN ?? e.GITHUB_TOKEN,
     copilotModel: e.COPILOT_MODEL,
+    brain: e.BRAIN,
     sttUrl: e.STT_URL,
     sttTimeoutMs: e.STT_TIMEOUT_MS,
     ttsUrl: e.TTS_URL,

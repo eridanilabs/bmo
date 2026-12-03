@@ -4,7 +4,12 @@ import { Endpointer } from "./endpointer.js";
 import { createLogger } from "./logger.js";
 import { loopbackHandlers } from "./loopback.js";
 import { SessionRecorder } from "./recorder.js";
-import { EchoBrain } from "./brain.js";
+import { EchoBrain, type Brain } from "./brain.js";
+import { CopilotBrain } from "./copilot/brain.js";
+import { CopilotAuthError, startCopilotClient } from "./copilot/client.js";
+import { readOnlyPermissions } from "./copilot/permissions.js";
+import { CopilotSessions } from "./copilot/sessions.js";
+import { loadVoicePrompt } from "./copilot/voice-prompt.js";
 import { WhisperServerStt } from "./speech/stt.js";
 import { PiperHttpTts } from "./speech/tts.js";
 import { turnHandlers } from "./turn.js";
@@ -40,8 +45,44 @@ const tts = new PiperHttpTts({
   timeoutMs: config.ttsTimeoutMs,
   ...(config.ttsVoice ? { voice: config.ttsVoice } : {}),
 });
-// Until Copilot is wired in (#36), BMO repeats what it heard.
-const brain = new EchoBrain();
+let copilot: { stop: () => Promise<void> } | undefined;
+let brain: Brain = new EchoBrain();
+if (config.brain === "copilot" && !config.loopback) {
+  let client;
+  try {
+    client = await startCopilotClient({
+      token: config.copilotToken,
+      workingDirectory: config.copilotWorkdir,
+      logger,
+    });
+  } catch (err) {
+    if (!(err instanceof CopilotAuthError)) throw err;
+    logger.fatal(err.message);
+    process.exit(1);
+  }
+  const sessions = new CopilotSessions({
+    host: client,
+    sessionConfig: {
+      workingDirectory: config.copilotWorkdir,
+      streaming: true,
+      systemMessage: { content: loadVoicePrompt() },
+      onPermissionRequest: readOnlyPermissions(logger),
+      // Not needed yet, and it adds 1.5–2 s to a session's first reply.
+      disabledMcpServers: ["github-mcp-server"],
+      ...(config.copilotModel ? { model: config.copilotModel } : {}),
+    },
+    logger,
+  });
+  brain = new CopilotBrain({ sessions, logger, healthCheck: () => client.ping() });
+  copilot = {
+    stop: async () => {
+      await sessions.close();
+      await client.stop();
+    },
+  };
+} else if (!config.loopback) {
+  logger.info("BRAIN=echo: BMO repeats what it heard");
+}
 
 const warnIfDown = (url: string, what: string, script: string) =>
   fetch(url, { signal: AbortSignal.timeout(2000) }).then(
@@ -94,13 +135,16 @@ const shutdown = (signal: string) => {
   if (stopping) return;
   stopping = true;
   logger.info({ signal }, "shutting down");
-  bridge.close().then(
-    () => process.exit(0),
-    (err: unknown) => {
-      logger.error({ err }, "error during shutdown");
-      process.exit(1);
-    },
-  );
+  bridge
+    .close()
+    .then(() => copilot?.stop())
+    .then(
+      () => process.exit(0),
+      (err: unknown) => {
+        logger.error({ err }, "error during shutdown");
+        process.exit(1);
+      },
+    );
 };
 process.on("SIGINT", () => {
   shutdown("SIGINT");

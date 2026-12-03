@@ -107,8 +107,23 @@ the connection closing cancels STT, the brain and playback. If a stage fails, th
 "Text-to-speech isn't available") and the turn ends. The bridge warns at startup if `STT_URL` or
 `TTS_URL` isn't reachable.
 
-Until Copilot is wired in (#36), the brain is `EchoBrain`, which says back what it heard ("You said:
-…"). Try it with the speech servers running:
+The brain is `CopilotBrain` (`src/copilot/brain.ts`) unless `BRAIN=echo` selects `EchoBrain`, which
+says back what it heard ("You said: …") and needs no Copilot setup. `CopilotBrain` sends the
+transcript to the device's Copilot session and streams the reply:
+
+- Each assistant message ends with a paragraph break as soon as it's complete, so a preamble like
+  "Let me run the tests." is spoken while Copilot runs them, not held back until the summary.
+- The device's `abort` (or a new utterance) aborts Copilot's work, and the next prompt waits for
+  that reply to settle first.
+- Only the main agent is spoken; sub-agents' messages (e.g. an explore agent's notes) are skipped.
+- A Copilot error fails the turn (sad alert). So does a failed send or the runtime going away
+  (`client.ping()` every 5 s during a reply), which also drop the cached session so the next turn
+  reconnects and restarts the runtime.
+- Until the approval flow lands (#42/#43), the permission policy (`src/copilot/permissions.ts`) is
+  read-only: Copilot may read files, and anything else (shell, writes, URLs, MCP) is declined with
+  a note asking Copilot to tell the user what it wanted to do.
+
+Try it with the speech servers running (and the [Copilot setup](#copilot-sessions)):
 
 ```sh
 npm run dev                                                                      # then press BOOT and speak
@@ -299,6 +314,7 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `PUBLIC_HOST`          | first LAN IPv4          | Host/IP the device uses to reach the bridge                                                                                                                           |
 | `DEVICE_TOKEN`         | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                                                       |
 | `ALLOWED_DEVICES`      | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated                            |
+| `BRAIN`                | `copilot`               | `copilot` answers with GitHub Copilot; `echo` repeats the transcript back (no Copilot needed)                                                                         |
 | `COPILOT_WORKDIR`      | current directory       | Directory Copilot works in                                                                                                                                            |
 | `COPILOT_GITHUB_TOKEN` | unset                   | GitHub token for Copilot, e.g. `$(gh auth token)`. Falls back to `GH_TOKEN`, then `GITHUB_TOKEN`. Unset: the Copilot CLI's logged-in user, which needs an OS keychain |
 | `COPILOT_MODEL`        | Copilot's default       | Copilot model ID, e.g. `claude-sonnet-5.5`                                                                                                                            |

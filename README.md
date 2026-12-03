@@ -36,6 +36,8 @@ all run on the host.
 - [bridge/README.md](bridge/README.md): the host bridge service (Node/TypeScript), its scripts and configuration.
 - [docs/audio.md](docs/audio.md): audio formats on the wire and the Opus library decision.
 - [docs/speech.md](docs/speech.md): the local speech-to-text and text-to-speech services, setup and latency.
+- [docs/copilot-sdk-notes.md](docs/copilot-sdk-notes.md): Copilot SDK setup, session events, latency, abort
+  and permission behaviour, from the SDK spike.
 - [docs/plan.md](docs/plan.md): overall architecture, implementation phases, and open questions.
 - [docs/roadmap.md](docs/roadmap.md): concrete decisions, milestones, and the ordered GitHub issue breakdown
   ([issues](https://github.com/eridanilabs/bmo/issues), [milestones](https://github.com/eridanilabs/bmo/milestones),
@@ -71,5 +73,8 @@ Clone with submodules: `git clone --recurse-submodules https://github.com/eridan
 - **Piper** (`piper-tts`, GPL-3.0-or-later, Open Home Foundation) is installed by `scripts/setup-piper.sh`
   into its own venv and used as a separate HTTP server; it isn't redistributed or linked. Its voices
   are MIT, trained on public-domain/CC0 data. See [docs/speech.md](docs/speech.md#licensing-tts).
+- **GitHub Copilot SDK** ([`@github/copilot-sdk`](https://github.com/github/copilot-sdk), MIT, GitHub) is an
+  npm dependency of the bridge. It installs its Copilot runtime as a platform package; nothing from it
+  is committed here. Using Copilot requires a GitHub account with a Copilot subscription.
 - **GitHub Copilot**, **Waveshare**, and **Espressif/ESP32** are trademarks of their respective owners
   and are referenced only to describe compatibility.

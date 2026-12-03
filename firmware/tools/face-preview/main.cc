@@ -1,13 +1,17 @@
 // Renders the BMO face states (firmware/xiaozhi-esp32/main/display/bmo/bmo_face.cc) with LVGL on
 // the host and writes PNGs, so the drawing can be checked against docs/face/*.svg without the board.
+// With --idle it also runs the idle motion (bmo_motion.cc) and checks its timing.
 #include <lvgl.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "bmo_face.h"
+#include "bmo_motion.h"
 
 namespace {
 
@@ -98,60 +102,48 @@ std::vector<uint8_t> ToRgb(const std::vector<uint16_t>& fb) {
     return rgb;
 }
 
-}  // namespace
+lv_display_t* disp;
+lv_obj_t* face_obj;
+std::vector<uint16_t> fb(kSize * kSize);
 
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fprintf(stderr,
-                     "usage: %s <out-dir> [state...]\n"
-                     "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png.\n",
-                     argv[0]);
-        return 2;
-    }
-    const std::string out = argv[1];
-    std::vector<std::string> names;
-    for (int i = 2; i < argc; i++) names.push_back(argv[i]);
-    if (names.empty()) {
-        for (size_t i = 0; i < bmo::kPresetCount; i++) names.push_back(bmo::kPresetNames[i]);
-    }
-
+void SetupLvgl() {
     lv_init();
     lv_tick_set_cb(Tick);
-    lv_display_t* disp = lv_display_create(kSize, kSize);
+    disp = lv_display_create(kSize, kSize);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    static std::vector<uint16_t> fb(kSize * kSize);
     lv_display_set_buffers(disp, fb.data(), nullptr, fb.size() * sizeof(uint16_t),
                            LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp, FlushCb);
 
     lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(bmo::kScreenColor), 0);
-    lv_obj_t* obj = lv_obj_create(scr);
-    lv_obj_remove_style_all(obj);
-    lv_obj_set_size(obj, kSize, kSize);
-    lv_obj_add_event_cb(obj, DrawCb, LV_EVENT_DRAW_MAIN, nullptr);
+    face_obj = lv_obj_create(scr);
+    lv_obj_remove_style_all(face_obj);
+    lv_obj_set_size(face_obj, kSize, kSize);
+    lv_obj_add_event_cb(face_obj, DrawCb, LV_EVENT_DRAW_MAIN, nullptr);
+}
 
-    // Contact sheet: half-size tiles, four per row, in the order rendered.
-    constexpr int kTile = kSize / 2, kPad = 8, kCols = 4;
-    const int rows = (static_cast<int>(names.size()) + kCols - 1) / kCols;
-    const int sw = kCols * (kTile + kPad) + kPad, sh = rows * (kTile + kPad) + kPad;
-    std::vector<uint8_t> sheet(static_cast<size_t>(sw) * sh * 3, 0xFF);
+std::vector<uint8_t> Render(const bmo::Face& f) {
+    face = f;
+    lv_obj_invalidate(face_obj);
+    lv_refr_now(disp);
+    return ToRgb(fb);
+}
 
-    for (size_t n = 0; n < names.size(); n++) {
-        if (!bmo::FindPreset(names[n].c_str(), &face)) {
-            std::fprintf(stderr, "unknown state: %s\n", names[n].c_str());
-            return 2;
-        }
-        lv_obj_invalidate(obj);
-        lv_refr_now(disp);
-        const std::vector<uint8_t> rgb = ToRgb(fb);
-        const std::string path = out + "/" + names[n] + ".png";
-        if (!WritePng(path.c_str(), rgb, kSize, kSize)) {
-            std::perror(path.c_str());
-            return 1;
-        }
-        const int tx = kPad + static_cast<int>(n % kCols) * (kTile + kPad);
-        const int ty = kPad + static_cast<int>(n / kCols) * (kTile + kPad);
+// Contact sheet: half-size tiles, four per row, in the order added.
+class Sheet {
+public:
+    explicit Sheet(size_t tiles, int cols = 4) : cols_(cols) {
+        const int rows = (static_cast<int>(tiles) + cols - 1) / cols;
+        w_ = cols * (kTile + kPad) + kPad;
+        h_ = rows * (kTile + kPad) + kPad;
+        rgb_.assign(static_cast<size_t>(w_) * h_ * 3, 0xFF);
+    }
+
+    void Add(const std::vector<uint8_t>& rgb) {
+        const int tx = kPad + (n_ % cols_) * (kTile + kPad);
+        const int ty = kPad + (n_ / cols_) * (kTile + kPad);
+        n_++;
         for (int y = 0; y < kTile; y++) {
             for (int x = 0; x < kTile; x++) {
                 for (int c = 0; c < 3; c++) {
@@ -159,17 +151,157 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 4; k++) {
                         sum += rgb[((2 * y + k / 2) * kSize + 2 * x + k % 2) * 3 + c];
                     }
-                    sheet[((ty + y) * sw + tx + x) * 3 + c] = static_cast<uint8_t>(sum / 4);
+                    rgb_[((ty + y) * w_ + tx + x) * 3 + c] = static_cast<uint8_t>(sum / 4);
                 }
             }
         }
+    }
+
+    bool Write(const std::string& path) const {
+        if (!WritePng(path.c_str(), rgb_, w_, h_)) {
+            std::perror(path.c_str());
+            return false;
+        }
+        std::printf("wrote %s\n", path.c_str());
+        return true;
+    }
+
+private:
+    static constexpr int kTile = kSize / 2, kPad = 8;
+    int cols_;
+    int w_ = 0, h_ = 0, n_ = 0;
+    std::vector<uint8_t> rgb_;
+};
+
+int RenderStates(const std::string& out, std::vector<std::string> names) {
+    if (names.empty()) {
+        for (size_t i = 0; i < bmo::kPresetCount; i++) names.push_back(bmo::kPresetNames[i]);
+    }
+    Sheet sheet(names.size());
+    for (const std::string& name : names) {
+        bmo::Face f;
+        if (!bmo::FindPreset(name.c_str(), &f)) {
+            std::fprintf(stderr, "unknown state: %s\n", name.c_str());
+            return 2;
+        }
+        const std::vector<uint8_t> rgb = Render(f);
+        const std::string path = out + "/" + name + ".png";
+        if (!WritePng(path.c_str(), rgb, kSize, kSize)) {
+            std::perror(path.c_str());
+            return 1;
+        }
+        sheet.Add(rgb);
         std::printf("wrote %s\n", path.c_str());
     }
-    const std::string sheet_path = out + "/sheet.png";
-    if (!WritePng(sheet_path.c_str(), sheet, sw, sh)) {
-        std::perror(sheet_path.c_str());
+    return sheet.Write(out + "/sheet.png") ? 0 : 1;
+}
+
+// Runs the idle motion the way BmoDisplay does (a 33 ms timer, redrawing only on change) and
+// reports what it did, with filmstrips of the first blink and glance.
+int RenderIdle(const std::string& out, int seconds, uint32_t seed) {
+    constexpr uint32_t kFrameMs = 33;
+    bmo::Face base;
+    bmo::FindPreset("neutral", &base);
+    bmo::IdleMotion motion(seed);
+    motion.SetOptions(bmo::MotionFor("neutral"), 0);
+
+    const std::string csv_path = out + "/idle.csv";
+    FILE* csv = std::fopen(csv_path.c_str(), "w");
+    if (csv == nullptr) {
+        std::perror(csv_path.c_str());
         return 1;
     }
-    std::printf("wrote %s\n", sheet_path.c_str());
+    std::fprintf(csv, "t_ms,lid,look_x,look_y,offset_y,changed\n");
+
+    std::vector<bmo::Face> frames;
+    std::vector<uint32_t> times;
+    bmo::Face shown;
+    size_t redraws = 0;
+    for (uint32_t t = 0; t <= static_cast<uint32_t>(seconds) * 1000; t += kFrameMs) {
+        bmo::Face f = base;
+        motion.Apply(t, &f);
+        const bool changed = !(f == shown) || t == 0;
+        if (changed) redraws++;
+        shown = f;
+        frames.push_back(f);
+        times.push_back(t);
+        std::fprintf(csv, "%u,%.3f,%.2f,%.2f,%.0f,%d\n", t, f.left.lid, f.look_x, f.look_y,
+                     f.offset_y, changed ? 1 : 0);
+    }
+    std::fclose(csv);
+    std::printf("wrote %s\n", csv_path.c_str());
+
+    // Spans of frames where the lids are down (blinks) or the eyes are off-centre (glances).
+    struct Span {
+        size_t first, last;
+    };
+    auto spans = [&](auto active) {
+        std::vector<Span> found;
+        for (size_t i = 0; i < frames.size(); i++) {
+            if (!active(frames[i])) continue;
+            if (!found.empty() && found.back().last + 1 == i) {
+                found.back().last = i;
+            } else {
+                found.push_back({i, i});
+            }
+        }
+        return found;
+    };
+    const auto blinks = spans([&](const bmo::Face& f) { return f.left.lid > base.left.lid; });
+    const auto glances = spans([&](const bmo::Face& f) {
+        return f.look_x != base.look_x || f.look_y != base.look_y;
+    });
+    size_t doubles = 0;
+    for (size_t i = 1; i < blinks.size(); i++) {
+        if (times[blinks[i].first] - times[blinks[i - 1].last] < 300) doubles++;
+    }
+    std::printf("%d s at %u ms/frame: %zu blinks (%zu doubles), %zu glances, %zu of %zu frames "
+                "redrawn (%.0f%%)\n",
+                seconds, kFrameMs, blinks.size(), doubles, glances.size(), redraws, frames.size(),
+                100.0 * redraws / frames.size());
+
+    // One frame either side, every frame for a blink, every third for a glance.
+    auto strip = [&](const char* name, const std::vector<Span>& found, size_t step) {
+        if (found.empty()) return true;
+        const size_t first = found[0].first > 0 ? found[0].first - 1 : 0;
+        const size_t last = std::min(found[0].last + 1, frames.size() - 1);
+        std::vector<size_t> picks;
+        for (size_t i = first; i < last; i += step) picks.push_back(i);
+        picks.push_back(last);
+        Sheet sheet(picks.size(), 6);
+        std::printf("%s: frames at", name);
+        for (size_t i : picks) {
+            sheet.Add(Render(frames[i]));
+            std::printf(" %u", times[i]);
+        }
+        std::printf(" ms\n");
+        return sheet.Write(out + "/" + name + ".png");
+    };
+    if (!strip("blink", blinks, 1) || !strip("glance", glances, 3)) return 1;
     return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const bool idle = argc >= 2 && std::strcmp(argv[1], "--idle") == 0;
+    if (argc < 2 || (idle && argc < 3)) {
+        std::fprintf(stderr,
+                     "usage: %s <out-dir> [state...]\n"
+                     "       %s --idle <out-dir> [seconds=30] [seed=1]\n"
+                     "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png;\n"
+                     "or, with --idle, simulates the idle face and writes idle.csv, blink.png and\n"
+                     "glance.png.\n",
+                     argv[0], argv[0]);
+        return 2;
+    }
+    SetupLvgl();
+    if (idle) {
+        const int seconds = argc > 3 ? std::atoi(argv[3]) : 30;
+        const uint32_t seed = argc > 4 ? static_cast<uint32_t>(std::strtoul(argv[4], nullptr, 10)) : 1;
+        return RenderIdle(argv[2], seconds > 0 ? seconds : 30, seed);
+    }
+    std::vector<std::string> names;
+    for (int i = 2; i < argc; i++) names.push_back(argv[i]);
+    return RenderStates(argv[1], names);
 }

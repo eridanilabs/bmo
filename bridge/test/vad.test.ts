@@ -6,34 +6,10 @@ import { FakeDevice } from "../src/fake-device.js";
 import { createLogger } from "../src/logger.js";
 import { createBridgeServer, type BridgeServer } from "../src/server.js";
 import { DeviceSession, type Utterance } from "../src/session.js";
-import { frames, mix, noise, speechLike } from "./signal.js";
+import { cat, frames, noise, silence, utterance } from "./signal.js";
 
 const RATE = UPLINK_SAMPLE_RATE;
 const FRAME = frameSamples(RATE);
-const silence = (seconds: number) => new Int16Array(Math.round(RATE * seconds));
-const cat = (...parts: Int16Array[]) => {
-  const out = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
-};
-
-/** `pre` s of background, `speech` s of speech over it, `post` s of background. */
-function utterance(o: {
-  pre: number;
-  speech: number;
-  post: number;
-  speechDb: number;
-  noiseDb: number;
-}) {
-  const total = o.pre + o.speech + o.post;
-  const voice = cat(silence(o.pre), speechLike(RATE, o.speech, o.speechDb), silence(o.post));
-  return mix(voice, noise(RATE, total, o.noiseDb));
-}
-
 /** Runs PCM through a VAD, returning events with the time (ms) at the end of their frame. */
 function run(pcm: Int16Array, config: Partial<VadConfig> = {}, vad = new EnergyVad(config)) {
   const events: (VadEvent & { atMs: number })[] = [];

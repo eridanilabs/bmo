@@ -50,12 +50,13 @@ See [bridge/README.md](../bridge/README.md) for scripts and configuration.
 
 ### Speech services
 
-The bridge needs a local STT server, and later a TTS server. Install and run them with the scripts in
+The bridge needs a local STT server and a local TTS server. Install and run them with the scripts in
 `scripts/`; see [speech.md](speech.md):
 
 ```sh
 sudo apt install build-essential cmake   # optional: build whisper.cpp from source
-scripts/setup-whisper.sh && scripts/whisper-server.sh
+scripts/setup-whisper.sh && scripts/whisper-server.sh   # speech-to-text, port 8080
+scripts/setup-piper.sh && scripts/piper-server.sh       # text-to-speech, port 5000 (another terminal)
 ```
 
 ## Firmware toolchain (ESP-IDF)

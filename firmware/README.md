@@ -67,6 +67,18 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   `config.bmo.json` there, builds with `-c config.bmo.json`, and deletes it on exit. The submodule stays
   clean, with no changes to upstream's build script. Changing the URL means rebuilding and reflashing.
   A URL saved in the device's Wi-Fi portal (advanced settings) overrides the built-in one, so leave it empty.
+- The BMO build also sets `CONFIG_BMO_FACE=y`. The board then uses `BmoDisplay`
+  (`main/display/bmo/` in the fork): a mint screen with the BMO face instead of the stock emoji, keeping
+  the status bar and subtitles. The design is in [docs/face-design.md](../docs/face-design.md). Turn it off
+  with `idf.py menuconfig` (Xiaozhi Assistant → "BMO face") or by removing the line from the overlay.
+- To check the face without the board, render it on this machine with the firmware's own LVGL and face
+  code (needs one firmware build first, for `managed_components/`):
+
+  ```bash
+  . scripts/idf-env.sh   # for cmake
+  cmake -S firmware/tools/face-preview -B /tmp/face-preview && cmake --build /tmp/face-preview -j
+  /tmp/face-preview/face-preview /tmp/face.png
+  ```
 - Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
   (written at offset 0x0).
 - `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it

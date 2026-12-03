@@ -6,3 +6,6 @@
 
 # Keep on-device acoustic echo cancellation (uses ES7210 channel 1 as the playback reference).
 CONFIG_USE_DEVICE_AEC=y
+
+# Draw the BMO face (main/display/bmo/ in the fork) instead of the stock emoji.
+CONFIG_BMO_FACE=y

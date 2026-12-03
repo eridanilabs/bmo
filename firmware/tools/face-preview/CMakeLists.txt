@@ -19,7 +19,8 @@ target_include_directories(lvgl_host PUBLIC "${LVGL_DIR}" "${CMAKE_CURRENT_SOURC
 target_compile_definitions(lvgl_host PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_link_libraries(lvgl_host PUBLIC m)
 
-add_executable(face-preview main.cc "${FW_MAIN}/display/bmo/bmo_face.cc")
+add_executable(face-preview main.cc "${FW_MAIN}/display/bmo/bmo_face.cc"
+                            "${FW_MAIN}/display/bmo/bmo_motion.cc")
 target_include_directories(face-preview PRIVATE "${FW_MAIN}/display/bmo")
 target_compile_options(face-preview PRIVATE -Wall -Wextra)
 target_link_libraries(face-preview PRIVATE lvgl_host)

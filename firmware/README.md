@@ -79,10 +79,15 @@ firmware/scripts/flash.sh --monitor     # flash, then open idf.py monitor (Ctrl+
   cmake -S firmware/tools/face-preview -B /tmp/face-preview && cmake --build /tmp/face-preview -j
   /tmp/face-preview/face-preview /tmp/face            # every state, plus sheet.png
   /tmp/face-preview/face-preview /tmp/face neutral    # or just the ones named
+  /tmp/face-preview/face-preview --idle /tmp/face 60 7   # idle motion: 60 s, random seed 7
   ```
 
   It writes `<state>.png` (480 × 480) for each preset in `main/display/bmo/bmo_face.cc` and a 4 × 4
-  contact sheet. Compare them with the mockups in [docs/face/](../docs/face/).
+  contact sheet. Compare them with the mockups in [docs/face/](../docs/face/). `--idle` runs the idle
+  motion (`bmo_motion.cc`: blinks, glances, bob) on the device's 33 ms frame timer and writes
+  `idle.csv` (lid, look and offset per frame, and whether it was redrawn), filmstrips of the first blink
+  and glance (`blink.png`, `glance.png`), and prints the counts and the share of frames redrawn
+  (about 16 %).
 - Output goes to `firmware/xiaozhi-esp32/build/`. The full flash image is `build/merged-binary.bin`
   (written at offset 0x0).
 - `bootlog.py` resets the board through the USB-Serial-JTAG port, captures its serial output, and saves it

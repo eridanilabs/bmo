@@ -233,8 +233,20 @@ Tune the two dBFS numbers on the board with real Piper speech (#57 records the v
 - Stock `RgbLcdDisplay` limits: the esp_lvgl_port tick is `timer_period_ms = 50`, so LVGL time
   (and every animation) advances in 50 ms steps, about 20 fps at best. The port also uses
   `full_refresh` + `direct_mode` + `avoid_tearing`, so each frame redraws the whole 480 × 480
-  screen. Reaching 30 fps means a shorter tick (5–10 ms) for `BmoDisplay`, measured on the device
-  (#50).
+  screen.
+- What `BmoDisplay` does about it (#50):
+  - It sets LVGL's clock to the microsecond timer (`lv_tick_set_cb`), so time has 1 ms steps
+    without changing the port.
+  - A 33 ms LVGL timer works out the face (the state's preset plus its motion) and invalidates it
+    only when something changed. The bob moves in whole pixels for the same reason. In the host
+    preview the idle face redraws about 16 % of frames: blinks, glances and the bob's pixel steps.
+  - Once a minute it logs `render: <fps>, avg/max ms; free internal, PSRAM` at INFO, timed from
+    LVGL's render-start and render-ready events. Those are the numbers to record on the device.
+  - The idle motion is `bmo_motion.cc`, independent of ESP-IDF so the host preview runs the same
+    code (`face-preview --idle`, see [firmware/README.md](../firmware/README.md)). Neutral (and
+    unknown names) blink, glance and bob; sleepy does nothing; every other state only blinks, which
+    shows only on oval and wide eyes. Changing state stops a glance or bob at once; the state
+    transitions (#51) will ease that.
 
 ## Firmware hooks needed
 

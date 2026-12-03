@@ -78,7 +78,8 @@ After the handshake, each connection gets a `DeviceSession` (`src/session.ts`). 
 The device only sends `listen stop` in manual (push-to-talk) mode. In `auto` and `realtime` modes the
 bridge ends the utterance itself by calling `endUtterance()` (see
 [listen modes](../docs/protocol-mapping.md#listen-modes)). Audio received while not listening is
-dropped. Until the turn pipeline lands (#31), sessions only log what they receive.
+dropped. Until the turn pipeline lands (#31), each utterance is transcribed and the text shown on the
+device (see [Speech-to-text](#speech-to-text)).
 
 ### End-of-speech detection
 
@@ -94,6 +95,22 @@ uplink frame and runs an energy VAD (`src/audio/vad.ts`):
 
 Manual mode is left to the device's `listen stop`. See
 [docs/audio.md](../docs/audio.md#end-of-speech-detection-85) for the algorithm and tuning.
+
+### Speech-to-text
+
+`src/speech/stt.ts` defines a `SpeechToText` interface and `WhisperServerStt`, a client for
+whisper.cpp's `whisper-server` (start it with `scripts/whisper-server.sh`; see
+[docs/speech.md](../docs/speech.md)). It sends the utterance as a 16 kHz WAV to `STT_URL/inference`
+and returns cleaned text: trimmed, with non-speech tags like `[BLANK_AUDIO]` or `(music)` removed, and
+`""` when nothing was said. Audio under 250 ms isn't sent. Failures and timeouts (`STT_TIMEOUT_MS`)
+throw `SttError`; the caller's abort signal cancels the request.
+
+`src/transcribe.ts` connects it to sessions. Each utterance is decoded, transcribed, logged, and sent
+to the device as `{"type":"stt","text":…}`, which the firmware shows as the user's line. Empty
+transcripts are dropped. If STT fails, the device gets an `alert` with a sad face, and the bridge
+warns at startup if `STT_URL` isn't reachable. `test/stt.test.ts` also runs against a real
+whisper-server when one is listening on `STT_TEST_URL` (default `http://127.0.0.1:8080`), and skips
+those tests otherwise.
 
 ### Audio
 
@@ -186,7 +203,8 @@ exists (or the file named by `ENV_FILE`). Invalid values make it exit with statu
 | `DEVICE_TOKEN`      | unset                   | Shared secret the device must present (min 16 chars). Unset means no auth (a warning is logged)                                            |
 | `ALLOWED_DEVICES`   | unset                   | Comma-separated MACs allowed to use the OTA endpoint (and later the WebSocket). Recommended, since OTA hands out the token unauthenticated |
 | `COPILOT_WORKDIR`   | current directory       | Directory Copilot works in                                                                                                                 |
-| `STT_URL`           | `http://127.0.0.1:8080` | whisper.cpp server                                                                                                                         |
+| `STT_URL`           | `http://127.0.0.1:8080` | whisper.cpp server (`scripts/whisper-server.sh`)                                                                                           |
+| `STT_TIMEOUT_MS`    | `15000`                 | Speech-to-text timeout per utterance                                                                                                       |
 | `TTS_URL`           | `http://127.0.0.1:5000` | Piper server                                                                                                                               |
 | `VAD_MIN_DB`        | `-55`                   | Frames quieter than this (dBFS) are never speech                                                                                           |
 | `VAD_MARGIN_DB`     | `12`                    | dB above the noise floor a frame must be to count as speech                                                                                |

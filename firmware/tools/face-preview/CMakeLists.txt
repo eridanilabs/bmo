@@ -10,7 +10,7 @@ if(NOT EXISTS "${LVGL_DIR}/lvgl.h")
   message(FATAL_ERROR "LVGL not found at ${LVGL_DIR}: build the firmware once (firmware/scripts/build.sh) or set -DLVGL_DIR")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS "${LVGL_DIR}/src/*.c")

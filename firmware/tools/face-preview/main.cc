@@ -1,9 +1,10 @@
-// Renders the BMO face (firmware/xiaozhi-esp32/main/display/bmo/bmo_face.cc) with LVGL on the
-// host and writes a PNG, so the drawing can be checked without the board.
+// Renders the BMO face states (firmware/xiaozhi-esp32/main/display/bmo/bmo_face.cc) with LVGL on
+// the host and writes PNGs, so the drawing can be checked against docs/face/*.svg without the board.
 #include <lvgl.h>
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "bmo_face.h"
@@ -76,19 +77,44 @@ void FlushCb(lv_display_t* disp, const lv_area_t*, uint8_t*) { lv_display_flush_
 
 uint32_t Tick() { return 0; }
 
+bmo::FaceRenderer renderer;
+bmo::Face face;
+
 void DrawCb(lv_event_t* e) {
     lv_area_t area;
     lv_obj_get_coords(lv_event_get_target_obj(e), &area);
-    bmo::DrawFace(lv_event_get_layer(e), area);
+    renderer.Draw(lv_event_get_layer(e), area, face);
+}
+
+std::vector<uint8_t> ToRgb(const std::vector<uint16_t>& fb) {
+    std::vector<uint8_t> rgb(fb.size() * 3);
+    for (size_t i = 0; i < fb.size(); i++) {
+        uint16_t p = fb[i];
+        uint8_t r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
+        rgb[i * 3] = static_cast<uint8_t>((r << 3) | (r >> 2));
+        rgb[i * 3 + 1] = static_cast<uint8_t>((g << 2) | (g >> 4));
+        rgb[i * 3 + 2] = static_cast<uint8_t>((b << 3) | (b >> 2));
+    }
+    return rgb;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: %s <out.png>\n", argv[0]);
+    if (argc < 2) {
+        std::fprintf(stderr,
+                     "usage: %s <out-dir> [state...]\n"
+                     "Writes <out-dir>/<state>.png for each state (default: all) and sheet.png.\n",
+                     argv[0]);
         return 2;
     }
+    const std::string out = argv[1];
+    std::vector<std::string> names;
+    for (int i = 2; i < argc; i++) names.push_back(argv[i]);
+    if (names.empty()) {
+        for (size_t i = 0; i < bmo::kPresetCount; i++) names.push_back(bmo::kPresetNames[i]);
+    }
+
     lv_init();
     lv_tick_set_cb(Tick);
     lv_display_t* disp = lv_display_create(kSize, kSize);
@@ -100,24 +126,50 @@ int main(int argc, char** argv) {
 
     lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(bmo::kScreenColor), 0);
-    lv_obj_t* face = lv_obj_create(scr);
-    lv_obj_remove_style_all(face);
-    lv_obj_set_size(face, kSize, kSize);
-    lv_obj_add_event_cb(face, DrawCb, LV_EVENT_DRAW_MAIN, nullptr);
-    lv_refr_now(disp);
+    lv_obj_t* obj = lv_obj_create(scr);
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_size(obj, kSize, kSize);
+    lv_obj_add_event_cb(obj, DrawCb, LV_EVENT_DRAW_MAIN, nullptr);
 
-    std::vector<uint8_t> rgb(kSize * kSize * 3);
-    for (size_t i = 0; i < fb.size(); i++) {
-        uint16_t p = fb[i];
-        uint8_t r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
-        rgb[i * 3] = static_cast<uint8_t>((r << 3) | (r >> 2));
-        rgb[i * 3 + 1] = static_cast<uint8_t>((g << 2) | (g >> 4));
-        rgb[i * 3 + 2] = static_cast<uint8_t>((b << 3) | (b >> 2));
+    // Contact sheet: half-size tiles, four per row, in the order rendered.
+    constexpr int kTile = kSize / 2, kPad = 8, kCols = 4;
+    const int rows = (static_cast<int>(names.size()) + kCols - 1) / kCols;
+    const int sw = kCols * (kTile + kPad) + kPad, sh = rows * (kTile + kPad) + kPad;
+    std::vector<uint8_t> sheet(static_cast<size_t>(sw) * sh * 3, 0xFF);
+
+    for (size_t n = 0; n < names.size(); n++) {
+        if (!bmo::FindPreset(names[n].c_str(), &face)) {
+            std::fprintf(stderr, "unknown state: %s\n", names[n].c_str());
+            return 2;
+        }
+        lv_obj_invalidate(obj);
+        lv_refr_now(disp);
+        const std::vector<uint8_t> rgb = ToRgb(fb);
+        const std::string path = out + "/" + names[n] + ".png";
+        if (!WritePng(path.c_str(), rgb, kSize, kSize)) {
+            std::perror(path.c_str());
+            return 1;
+        }
+        const int tx = kPad + static_cast<int>(n % kCols) * (kTile + kPad);
+        const int ty = kPad + static_cast<int>(n / kCols) * (kTile + kPad);
+        for (int y = 0; y < kTile; y++) {
+            for (int x = 0; x < kTile; x++) {
+                for (int c = 0; c < 3; c++) {
+                    int sum = 0;
+                    for (int k = 0; k < 4; k++) {
+                        sum += rgb[((2 * y + k / 2) * kSize + 2 * x + k % 2) * 3 + c];
+                    }
+                    sheet[((ty + y) * sw + tx + x) * 3 + c] = static_cast<uint8_t>(sum / 4);
+                }
+            }
+        }
+        std::printf("wrote %s\n", path.c_str());
     }
-    if (!WritePng(argv[1], rgb, kSize, kSize)) {
-        std::perror(argv[1]);
+    const std::string sheet_path = out + "/sheet.png";
+    if (!WritePng(sheet_path.c_str(), sheet, sw, sh)) {
+        std::perror(sheet_path.c_str());
         return 1;
     }
-    std::printf("wrote %s\n", argv[1]);
+    std::printf("wrote %s\n", sheet_path.c_str());
     return 0;
 }
